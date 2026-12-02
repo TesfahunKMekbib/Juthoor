@@ -129,6 +129,10 @@ describe('activity outbox (FR-015, FR-028)', () => {
     const idx = (await conn.collection('activities').indexes()).find((i) => 'outbox.publishedAt' in (i.key as object));
     expect(idx).toBeDefined();
     expect(idx!.partialFilterExpression).toEqual({ 'outbox.publishedAt': { $type: 'null' } });
+    const jobs = (await conn.collection('verificationJobs').indexes()).find(
+      (i) => 'outbox.publishedAt' in (i.key as object),
+    );
+    expect(jobs?.partialFilterExpression).toEqual({ 'outbox.publishedAt': { $type: 'null' } });
   });
 
   it('uses the partial index for the relay poll', async () => {

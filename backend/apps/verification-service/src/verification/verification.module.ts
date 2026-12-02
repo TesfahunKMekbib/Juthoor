@@ -1,9 +1,14 @@
 import { Module } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
-import { EventBus } from '../../../../libs/messaging/index.js';
-import { ActivitiesService } from '../../../activity-service/src/activity/activities.service.js';
-import { ActivityModule } from '../../../activity-service/src/activity/activity.module.js';
-import { ActivityTypesService } from '../../../activity-service/src/activity/activity-types.service.js';
+import { Agent as HttpsAgent } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import {
+  resolveActivityServiceUrl,
+  resolveInternalServiceKey,
+} from '../../../../libs/common/internal/internal-config.js';
+import { clientAgentOptions, loadTlsMaterial } from '../../../../libs/common/tls/index.js';
+import { EventBus, OutboxRelay, OutboxRelayLifecycle, parseOutboxConfig } from '../../../../libs/messaging/index.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AI_CONFIG, AiModule } from '../../../../libs/integration/ai/ai.module.js';
@@ -11,10 +16,11 @@ import type { AiConfig } from '../../../../libs/integration/ai/ai-config.js';
 import { IMAGE_PREPARER, type ImagePreparer } from '../../../../libs/integration/ai/image-prep.js';
 import { MULTIMODAL_MODEL, type MultimodalModel } from '../../../../libs/integration/ai/multimodal-model.js';
 import { ImageModule } from '../../../../libs/integration/image/image.module.js';
-import { PHOTO_STORAGE, type PhotoStorage } from '../../../../libs/integration/storage/photo-storage.js';
-import { StorageModule } from '../../../../libs/integration/storage/storage.module.js';
+import { PHOTO_SOURCE, SUBJECT_SOURCE, type PhotoSource, type SubjectSource } from './activity-source.js';
 import { VerificationAgent } from './agent/verification-agent.js';
+import { HttpActivitySource } from './http-activity-source.js';
 import { JOB_STORE, type JobStore } from './job-store.js';
+import { JobOutboxStore } from './job-outbox.store.js';
 import { MongoJobStore } from './mongo-job-store.js';
 import { parseVerificationConfig, parseWorkerConfig } from './verification-config.js';
 import { VerificationJob, VerificationJobSchema } from './verification-job.schema.js';
@@ -28,14 +34,43 @@ const VERIFICATION_SERVICE_CONFIG = Symbol('VERIFICATION_SERVICE_CONFIG');
 @Module({
   imports: [
     MongooseModule.forFeature([{ name: VerificationJob.name, schema: VerificationJobSchema }]),
-    ActivityModule,
     AuditModule,
     AiModule,
     ImageModule,
-    StorageModule,
   ],
   providers: [
     { provide: JOB_STORE, useClass: MongoJobStore },
+    {
+      // One HTTP adapter serves both ports. Without ACTIVITY_SERVICE_URL (non-production only) it calls this
+      // process's own server on loopback, resolved per call because the port is only known after listen
+      // (transitional single process, removed with T8). With an https URL it trusts the dev CA (T13, NFR-005).
+      provide: SUBJECT_SOURCE,
+      useFactory: (host: HttpAdapterHost) => {
+        const configured = resolveActivityServiceUrl(process.env);
+        const tls = configured?.startsWith('https:') ? loadTlsMaterial(process.env) : null;
+        return new HttpActivitySource({
+          serviceKey: resolveInternalServiceKey(process.env),
+          agent: tls ? new HttpsAgent({ ...clientAgentOptions(tls), keepAlive: true }) : undefined,
+          baseUrl: () => {
+            if (configured) return configured;
+            const addr = host.httpAdapter.getHttpServer().address() as AddressInfo | string | null;
+            if (!addr || typeof addr === 'string') throw new Error('own server is not listening yet');
+            return `http://127.0.0.1:${addr.port}`;
+          },
+        });
+      },
+      inject: [HttpAdapterHost],
+    },
+    { provide: PHOTO_SOURCE, useExisting: SUBJECT_SOURCE },
+    JobOutboxStore,
+    {
+      provide: OutboxRelayLifecycle,
+      useFactory: (store: JobOutboxStore, bus: EventBus) => {
+        const cfg = parseOutboxConfig(process.env);
+        return new OutboxRelayLifecycle(new OutboxRelay(store, bus, { pollMs: cfg.pollMs, batchSize: cfg.batchSize }));
+      },
+      inject: [JobOutboxStore, EventBus],
+    },
     {
       provide: VERIFICATION_SERVICE_CONFIG,
       useFactory: () => ({ ...parseVerificationConfig(process.env), worker: parseWorkerConfig(process.env) }),
@@ -59,16 +94,14 @@ const VERIFICATION_SERVICE_CONFIG = Symbol('VERIFICATION_SERVICE_CONFIG');
       provide: VerificationService,
       useFactory: (
         cfg: ReturnType<typeof parseVerificationConfig> & { worker: ReturnType<typeof parseWorkerConfig> },
-        activities: ActivitiesService,
-        types: ActivityTypesService,
-        photos: PhotoStorage,
+        subjects: SubjectSource,
+        photos: PhotoSource,
         agent: VerificationAgent,
         audit: AuditService,
         store: JobStore,
       ) =>
         new VerificationService({
-          activities,
-          types,
+          subjects,
           photos,
           agent,
           audit,
@@ -78,15 +111,7 @@ const VERIFICATION_SERVICE_CONFIG = Symbol('VERIFICATION_SERVICE_CONFIG');
           leaseMs: cfg.worker.leaseMs,
           batchSize: cfg.worker.batchSize,
         }),
-      inject: [
-        VERIFICATION_SERVICE_CONFIG,
-        ActivitiesService,
-        ActivityTypesService,
-        PHOTO_STORAGE,
-        VERIFICATION_AGENT,
-        AuditService,
-        JOB_STORE,
-      ],
+      inject: [VERIFICATION_SERVICE_CONFIG, SUBJECT_SOURCE, PHOTO_SOURCE, VERIFICATION_AGENT, AuditService, JOB_STORE],
     },
     {
       provide: VerificationWorker,

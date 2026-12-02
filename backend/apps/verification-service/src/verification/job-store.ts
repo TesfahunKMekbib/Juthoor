@@ -1,3 +1,4 @@
+import type { EventEnvelope } from '../../../../libs/contracts/index.js';
 import type { JobResult, JobState } from './verification-job.schema.js';
 
 export interface JobRecord {
@@ -29,9 +30,23 @@ export interface JobStore {
    * attempt number the caller claimed. They return false when the lease was lost (another worker took the job),
    * and then change nothing (security review S2-2).
    */
+  /** `result` null leaves a stored result untouched (a duplicate run must never erase the decision). */
   done(job: JobRecord, result: JobOutcome | null): Promise<boolean>;
-  retryAt(job: JobRecord, nextAttemptAt: Date, errorCode: string, result?: JobOutcome | null): Promise<boolean>;
-  exhaust(job: JobRecord, errorCode: string): Promise<boolean>;
+  /** `event` (VerificationDeferred) joins the job's outbox in the same update. */
+  retryAt(
+    job: JobRecord,
+    nextAttemptAt: Date,
+    errorCode: string,
+    result?: JobOutcome | null,
+    event?: EventEnvelope,
+  ): Promise<boolean>;
+  exhaust(job: JobRecord, errorCode: string, event?: EventEnvelope): Promise<boolean>;
+  /**
+   * The winning write (plan step 4): stores `result` and the VerificationDecided `event` in one update, only while
+   * the claim is held and no result is stored yet. False = lost (another run decided, or the lease is gone):
+   * nothing is written, so exactly one decision and one event exist per activity (FR-015, FR-028).
+   */
+  recordDecision(job: JobRecord, result: JobOutcome, event: EventEnvelope): Promise<boolean>;
 }
 
 export const JOB_STORE = Symbol('JOB_STORE');

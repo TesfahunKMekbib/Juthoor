@@ -249,7 +249,7 @@ localised text for them is optional later (en + ar, NFR-016).
 | T13 | [backend] | **TLS (new):** `libs/common/tls` — load CA/cert/key from `TLS_*`, `minVersion: 'TLSv1.2'`, HTTPS server options + client agent factory, production plaintext boot rule + specs (no package) | T1 | with T2, T3 |
 | T3 | [backend] | `libs/contracts` + `libs/messaging`: envelope, topics, `EventBus` port, in-memory adapter (ex `EventsService`), outbox relay + specs | T1 | with T2, T13, T6, T7 |
 | T4a | [backend] | activity-service: embedded outbox on submit/decide, consumers for decided/deferred, internal subject/photo controller + service-key guard — **Status: done (local commit, PR pending; notes below)** | T2, T3 | with T4b |
-| T4b | [backend] | verification-service: ports `SubjectSource`/`PhotoSource` (HTTP adapters **over HTTPS with the CA agent**), job outbox, drop `findWaiting`, narrow `buildAgentInput` type | T2, T3, T13 | with T4a |
+| T4b | [backend] | verification-service: ports `SubjectSource`/`PhotoSource` (HTTP adapters **over HTTPS with the CA agent**), job outbox, drop `findWaiting`, narrow `buildAgentInput` type — **Status: done (local commit, PR pending; notes below)** | T2, T3, T13 | with T4a |
 | T5 | [backend] | Kafka adapter on `@confluentinc/kafka-javascript` (package check ✔), topic bootstrap, DLQ; **`sasl_ssl` + `ssl.ca.location`** config | T3, T13 | with T4a/b |
 | T6 | [backend] | api-gateway app: routing whitelist, streaming proxy (fixed target allowlist; **HTTPS upstream with CA**), identity signing + `GatewayParticipantResolver`, throttler (§3.1 config), request id, health (package check ✔ ×2) | T1, T13 | with T3, T7 |
 | T7 | [backend] | S3/MinIO `PhotoStorage` adapter selected by `STORAGE_PROVIDER`; `forcePathStyle`, **https endpoint + CA** (package check ✔) | T1, T13 | with T3, T6 |
@@ -266,6 +266,17 @@ publish the same entry. `/internal/v1/**` is excluded from the `/api` prefix (`l
 `markPending` never lets "retrying" overwrite "failedPermanently" (order-insensitive). `getForVerification` and
 `findWaiting` stay as TEMPORARY in-process reads until T4b removes them. New env: `INTERNAL_SERVICE_KEY`,
 `OUTBOX_POLL_MS` (500), `OUTBOX_BATCH_SIZE` (50), `OUTBOX_LOCK_MS` (10000).
+
+**T4b notes (done):** `SubjectSource`/`PhotoSource` have one `HttpActivitySource` adapter (node `http`/`https`, so the T13
+CA agent applies; ids validated as 24-hex before they enter a URL; bounded bodies; stable `internal.*` codes) and an
+`InMemoryActivitySource` for tests. The job's embedded outbox gets `VerificationDecided` in the same conditional update as
+`result` (`recordDecision`: only while the claim is held and `result` is null) and `VerificationDeferred` in the same update
+as `retryAt`/`exhaust`. A disabled worker still enqueues on `ActivitySubmitted` (unique job per activity); only enabled
+workers attempt and sweep. `findWaiting` and `getForVerification` are gone; the temporary lint allow-list is deleted and
+verification-service importing activity-service now fails lint. **Transitional single process:** without
+`ACTIVITY_SERVICE_URL` the adapter calls this process's own HTTP server on `127.0.0.1` (port read per call, so the random
+e2e port works); with it set (T8) it calls that https URL with the CA agent. Without `INTERNAL_SERVICE_KEY` one random key
+per process is shared by both services. `RULES_VERSION` moved to `libs/contracts` so the audit keeps the applied version.
 
 **Reuse map (content unchanged, path only):** `src/common/**`→`libs/common/**`; `src/modules/integration/**`→
 `libs/integration/**`; `src/modules/activity/**`→`apps/activity-service/src/activity/**`;

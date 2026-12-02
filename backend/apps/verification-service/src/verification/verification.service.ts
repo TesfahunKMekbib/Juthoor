@@ -1,22 +1,18 @@
 import { Logger } from '@nestjs/common';
-import { Types } from 'mongoose';
-import type { ActivitiesService } from '../../../activity-service/src/activity/activities.service.js';
-import { WAITING_STATUSES } from '../../../activity-service/src/activity/activities.service.js';
-import type { ActivityTypesService } from '../../../activity-service/src/activity/activity-types.service.js';
-import { RULES_VERSION } from '../../../activity-service/src/activity/submission-rules.js';
+import { createEnvelope, RULES_VERSION, WAITING_STATUSES } from '../../../../libs/contracts/index.js';
 import type { AuditService } from '../audit/audit.service.js';
 import { ModelError } from '../../../../libs/integration/ai/multimodal-model.js';
-import type { PhotoStorage } from '../../../../libs/integration/storage/photo-storage.js';
+import type { PhotoSource, SubjectSource } from './activity-source.js';
 import { buildAgentInput } from './agent-input.js';
 import { AgentTechnicalError, type VerificationAgent } from './agent/verification-agent.js';
 import { decideOutcome, type Thresholds } from './decide-outcome.js';
+import { InternalApiError } from './http-activity-source.js';
 import type { JobOutcome, JobRecord, JobStore } from './job-store.js';
 import { retryPolicy, type RetryConfig } from './retry-policy.js';
 
 export interface VerificationServiceDeps {
-  activities: Pick<ActivitiesService, 'getForVerification' | 'decide' | 'markPending' | 'findWaiting'>;
-  types: Pick<ActivityTypesService, 'findById'>;
-  photos: Pick<PhotoStorage, 'read'>;
+  subjects: SubjectSource;
+  photos: PhotoSource;
   agent: Pick<VerificationAgent, 'assess'>;
   audit: Pick<AuditService, 'append'>;
   store: JobStore;
@@ -27,6 +23,8 @@ export interface VerificationServiceDeps {
   /** Injected clock for deterministic tests. */
   now?: () => Date;
 }
+
+const PRODUCER = 'verification-service' as const;
 
 /** A failure that is not a model error but is still technical (never a decision). */
 class ProcessingError extends Error {
@@ -58,6 +56,11 @@ export class VerificationService {
     this.now = deps.now ?? (() => new Date());
   }
 
+  /** ActivitySubmitted consumer without a worker: idempotent enqueue only (unique job per activity, FR-015, FR-028). */
+  async enqueue(activityId: string): Promise<void> {
+    await this.deps.store.enqueue(activityId, this.now());
+  }
+
   /** ActivitySubmitted handler: idempotent enqueue (FR-015, FR-028), then an immediate attempt. */
   async onSubmitted(activityId: string): Promise<void> {
     await this.deps.store.enqueue(activityId, this.now());
@@ -66,16 +69,15 @@ export class VerificationService {
   }
 
   /**
-   * One sweep: re-enqueue submitted activities that have no job, then process due jobs (each claimed with a
-   * lease, so several instances can sweep at once, NFR-027). Overlapping sweeps in one process are skipped.
+   * One sweep: process due jobs (each claimed with a lease, so several instances can sweep at once, NFR-027).
+   * Jobs are created only by ActivitySubmitted events; a lost event is covered by the activity outbox. Overlapping
+   * sweeps in one process are skipped.
    */
   async sweep(): Promise<number> {
     if (this.sweeping) return 0;
     this.sweeping = true;
     let processed = 0;
     try {
-      const waiting = await this.deps.activities.findWaiting(this.now(), this.deps.batchSize);
-      for (const a of waiting) await this.deps.store.enqueue(String(a._id), this.now());
       for (let i = 0; i < this.deps.batchSize; i++) {
         const job = await this.deps.store.claimDue(this.now(), this.deps.leaseMs);
         if (!job) break;
@@ -107,7 +109,7 @@ export class VerificationService {
   }
 
   private async assessAndDecide(job: JobRecord): Promise<JobOutcome | null> {
-    const { activities, types, photos, agent, thresholds } = this.deps;
+    const { subjects, photos, agent, thresholds } = this.deps;
     const activityId = job.activityId;
     // A previous attempt decided but could not write the audit entry: append it from the stored decision only.
     // The AI is not called again and no event is published a second time (FR-015, FR-054).
@@ -118,23 +120,19 @@ export class VerificationService {
       });
       return stored;
     }
-    const subject = await activities.getForVerification(activityId);
+    const subject = await subjects.get(activityId);
     // Already decided (another worker, or an earlier attempt that finished): nothing left to do.
     if (!subject || !(WAITING_STATUSES as readonly string[]).includes(subject.status)) return null;
 
-    const type = await types.findById(subject.activityTypeId);
     const loaded: { kind: string; mimeType: string; data: Uint8Array }[] = [];
     for (const p of subject.photos) {
-      const file = await photos.read(p.fileId);
+      const file = await photos.read(activityId, p.id);
       if (!file) throw new ProcessingError('processing.photoMissing');
       loaded.push({ kind: p.kind, mimeType: file.mimeType, data: new Uint8Array(file.buffer) });
     }
 
-    const assessment = await agent.assess(buildAgentInput(subject, type, loaded));
+    const assessment = await agent.assess(buildAgentInput(subject, loaded));
     const outcome = decideOutcome(assessment.score, thresholds, assessment.reasonCodes); // throws on an invalid score: technical failure
-    const decided = await activities.decide(new Types.ObjectId(activityId), outcome.status, outcome.reasonCode);
-    // Only the winning write audits and continues (FR-015, FR-028, FR-054).
-    if (!decided) return null;
     const result: JobOutcome = {
       score: assessment.score,
       flags: assessment.flags,
@@ -148,10 +146,19 @@ export class VerificationService {
       callCount: assessment.callCount,
       assessedAt: this.now(),
     };
+    const event = createEnvelope(
+      'VerificationDecided',
+      activityId,
+      PRODUCER,
+      { status: outcome.status, reasonCode: outcome.reasonCode, decidedAt: result.assessedAt.toISOString() },
+      { now: result.assessedAt },
+    );
+    // The winning write: result and outbox event in one conditional update. Only the winner audits (FR-015, FR-028, FR-054).
+    if (!(await this.deps.store.recordDecision(job, result, event))) return null;
     try {
       await this.audit(activityId, result);
     } catch {
-      // The decision is already stored and its events published: never undo or re-run it, only retry the append.
+      // The decision is already stored with its event: never undo or re-run it, only retry the append.
       throw new AuditPendingError(result);
     }
     return result;
@@ -205,19 +212,27 @@ export class VerificationService {
     const code = technicalCode(err);
     const decision = retryPolicy(job.attempts, this.deps.retry, this.now());
     this.logger.warn(`Verification attempt ${job.attempts} failed (activityId=${job.activityId}, code=${code})`);
-    const id = new Types.ObjectId(job.activityId);
-    await this.deps.activities.markPending(id, decision.reasonCode);
+    // The deferral is an outbox event written with the job state; activity-service moves to pending on delivery (FR-028).
+    const event = createEnvelope(
+      'VerificationDeferred',
+      job.activityId,
+      PRODUCER,
+      { reasonCode: decision.reasonCode, attempt: job.attempts },
+      { now: this.now(), eventIdSuffix: job.attempts },
+    );
     const held =
       decision.action === 'retry'
-        ? await this.deps.store.retryAt(job, decision.nextAttemptAt, code)
-        : await this.deps.store.exhaust(job, code);
+        ? await this.deps.store.retryAt(job, decision.nextAttemptAt, code, undefined, event)
+        : await this.deps.store.exhaust(job, code, event);
     this.noteLease(job, held);
   }
 }
 
 /** A stable code for the job record; never an error message (it could carry content). */
 export function technicalCode(err: unknown): string {
-  if (err instanceof AgentTechnicalError || err instanceof ProcessingError) return err.code;
+  if (err instanceof AgentTechnicalError || err instanceof ProcessingError || err instanceof InternalApiError) {
+    return err.code;
+  }
   if (err instanceof ModelError) return `ai.${err.kind}`;
   if (err instanceof RangeError) return 'processing.invalidScore';
   return 'processing.error';

@@ -1,6 +1,11 @@
-import type { VerificationSubject } from '../../../activity-service/src/activity/activities.service.js';
-import type { ActivityTypeRecord } from '../../../activity-service/src/activity/activity-types.service.js';
+import type { VerificationSubjectDto } from '../../../../libs/contracts/index.js';
 import type { AgentInput } from './agent/prompts/index.js';
+
+/** Only the subject fields the agent uses; no user id, status or photo refs reach it (NFR-007). */
+export type AgentSubject = Pick<
+  VerificationSubjectDto,
+  'description' | 'answers' | 'amount' | 'doneAt' | 'emirate' | 'type'
+>;
 
 /**
  * Evidence for the agent (ADR-0012 section 6). Pure. Never includes coordinates, user ids or file names
@@ -8,24 +13,23 @@ import type { AgentInput } from './agent/prompts/index.js';
  * single evidence criterion `c1`; before/after is required when the type needs both photo kinds (FR-011).
  */
 export function buildAgentInput(
-  subject: VerificationSubject,
-  type: ActivityTypeRecord,
+  subject: AgentSubject,
   photos: { kind: string; mimeType: string; data: Uint8Array }[],
 ): AgentInput {
-  const kinds = type.photoRules.neededKinds;
+  const { type } = subject;
   return {
     type: {
       code: type.code,
       category: type.category,
-      criteria: [{ id: 'c1', text: type.description.en }],
-      requiresBeforeAfter: kinds.includes('before') && kinds.includes('after'),
+      criteria: [{ id: 'c1', text: type.descriptionEn }],
+      requiresBeforeAfter: type.neededKinds.includes('before') && type.neededKinds.includes('after'),
       environmentalCheck: type.category === 'other',
     },
     photos,
     description: subject.description,
     answers: Object.entries(subject.answers).map(([key, value]) => ({ key, value: String(value) })),
     amount: subject.amount,
-    doneAtDate: subject.doneAt.toISOString().slice(0, 10),
+    doneAtDate: subject.doneAt.slice(0, 10),
     emirate: subject.emirate,
   };
 }

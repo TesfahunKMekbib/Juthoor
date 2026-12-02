@@ -1,5 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { type HydratedDocument, Types } from 'mongoose';
+import {
+  addOutboxIndex,
+  OutboxEntryRecord,
+  OutboxEntryRecordSchema,
+} from '../../../../libs/messaging/outbox-entry.schema.js';
 
 export const JOB_STATES = ['queued', 'running', 'done', 'exhausted'] as const;
 export type JobState = (typeof JOB_STATES)[number];
@@ -38,6 +43,8 @@ export class VerificationJob {
   @Prop({ type: Date, default: null }) lockedUntil!: Date | null;
   @Prop({ type: String, default: null }) lastErrorCode!: string | null;
   @Prop({ type: SchemaFactory.createForClass(JobResult), default: null }) result!: JobResult | null;
+  /** VerificationDecided / VerificationDeferred, written in the same conditional update as the state (plan step 4). */
+  @Prop({ type: [OutboxEntryRecordSchema], default: [] }) outbox!: OutboxEntryRecord[];
 }
 
 export type VerificationJobDocument = HydratedDocument<VerificationJob>;
@@ -47,3 +54,5 @@ export const VerificationJobSchema = SchemaFactory.createForClass(VerificationJo
 VerificationJobSchema.index({ activityId: 1 }, { unique: true });
 // FR-028: the sweeper finds due jobs.
 VerificationJobSchema.index({ state: 1, nextAttemptAt: 1 });
+// The outbox relay polls unpublished entries only (partial index).
+addOutboxIndex(VerificationJobSchema);

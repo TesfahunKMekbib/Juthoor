@@ -475,8 +475,12 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
   const acceptedFor = (id: string) => [...h1.accepted, ...h2.accepted].filter((x) => x === id).length;
   const decisions = async (id: string) => (await auditOf(h1, id)).filter((e) => e.action === 'verification.decision');
 
-  // T4a: jobs are still created by the sweeper (findWaiting), not by an event consumer; T4b replaces this.
-  const jobQueued = (_id: string) => Promise.resolve();
+  /** ActivitySubmitted reaches the consumer through the outbox relay: wait until the (idle) job exists. */
+  const jobQueued = (id: string) =>
+    waitFor(
+      () => jobsOf(h1, id),
+      (jobs) => jobs.length === 1,
+    );
 
   it('with the worker off a submission stays submitted until the service is driven', async () => {
     const id = await submit(h1);

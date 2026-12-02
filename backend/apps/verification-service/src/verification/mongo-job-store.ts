@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, type QueryFilter, Types } from 'mongoose';
+import { Model, type QueryFilter, Types, type UpdateQuery } from 'mongoose';
+import type { EventEnvelope } from '../../../../libs/contracts/index.js';
+import { toOutboxRecord } from '../../../../libs/messaging/mongo-outbox.js';
 import type { JobOutcome, JobRecord, JobStore } from './job-store.js';
 import { VerificationJob } from './verification-job.schema.js';
 
@@ -53,30 +55,54 @@ export class MongoJobStore implements JobStore {
     return this.claim({ activityId: new Types.ObjectId(activityId) }, now, leaseMs);
   }
 
-  /** Fence: only the worker that still holds the claim (same attempt, still running) may write the outcome. */
-  private async fenced(job: JobRecord, set: Record<string, unknown>): Promise<boolean> {
+  /**
+   * Fence: only the worker that still holds the claim (same attempt, still running) may write the outcome.
+   * An `event` is pushed to the embedded outbox in the same single-document update (atomic, no transaction).
+   */
+  private async fenced(
+    job: JobRecord,
+    set: Record<string, unknown>,
+    event?: EventEnvelope,
+    extra: QueryFilter<VerificationJob> = {},
+  ): Promise<boolean> {
+    const update: UpdateQuery<VerificationJob> = { $set: set };
+    if (event) update.$push = { outbox: toOutboxRecord(event) };
     const res = await this.jobs.updateOne(
-      { activityId: new Types.ObjectId(job.activityId), state: 'running', attempts: job.attempts },
-      { $set: set },
+      { activityId: new Types.ObjectId(job.activityId), state: 'running', attempts: job.attempts, ...extra },
+      update,
     );
     return res.matchedCount > 0;
   }
 
   done(job: JobRecord, result: JobOutcome | null): Promise<boolean> {
-    return this.fenced(job, { state: 'done', lockedUntil: null, lastErrorCode: null, result });
+    return this.fenced(job, { state: 'done', lockedUntil: null, lastErrorCode: null, ...(result ? { result } : {}) });
   }
 
-  retryAt(job: JobRecord, nextAttemptAt: Date, errorCode: string, result?: JobOutcome | null): Promise<boolean> {
-    return this.fenced(job, {
-      state: 'queued',
-      nextAttemptAt,
-      lockedUntil: null,
-      lastErrorCode: errorCode,
-      ...(result !== undefined ? { result } : {}),
-    });
+  retryAt(
+    job: JobRecord,
+    nextAttemptAt: Date,
+    errorCode: string,
+    result?: JobOutcome | null,
+    event?: EventEnvelope,
+  ): Promise<boolean> {
+    return this.fenced(
+      job,
+      {
+        state: 'queued',
+        nextAttemptAt,
+        lockedUntil: null,
+        lastErrorCode: errorCode,
+        ...(result ? { result } : {}),
+      },
+      event,
+    );
   }
 
-  exhaust(job: JobRecord, errorCode: string): Promise<boolean> {
-    return this.fenced(job, { state: 'exhausted', lockedUntil: null, lastErrorCode: errorCode });
+  exhaust(job: JobRecord, errorCode: string, event?: EventEnvelope): Promise<boolean> {
+    return this.fenced(job, { state: 'exhausted', lockedUntil: null, lastErrorCode: errorCode }, event);
+  }
+
+  recordDecision(job: JobRecord, result: JobOutcome, event: EventEnvelope): Promise<boolean> {
+    return this.fenced(job, { result }, event, { result: null });
   }
 }

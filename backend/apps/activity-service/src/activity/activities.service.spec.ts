@@ -499,36 +499,6 @@ describe('ActivitiesService', () => {
       });
     });
 
-    it('TEMPORARY getForVerification returns what the worker needs, with the emirate and no coordinates', async () => {
-      const { model, svc } = setup();
-      expect(await svc.getForVerification('nope')).toBeNull();
-      model.findOne.mockReturnValueOnce(chain(null));
-      expect(await svc.getForVerification(String(new Types.ObjectId()))).toBeNull();
-      model.findOne.mockReturnValueOnce(chain(storedActivity({ userId: new Types.ObjectId() })));
-      const r = await svc.getForVerification(String(new Types.ObjectId()));
-      expect(r).toMatchObject({ emirate: 'Dubai', status: 'submitted', amount: { value: 2, unit: 'trees' } });
-      expect(JSON.stringify(r)).not.toContain('Marina');
-      model.findOne.mockReturnValueOnce(
-        chain(
-          storedActivity({
-            userId: new Types.ObjectId(),
-            locationEnc: { v: 1, iv: 'x', tag: 'x', ct: 'x' },
-            answers: undefined,
-            amount: null,
-          }),
-        ),
-      );
-      expect((await svc.getForVerification(String(new Types.ObjectId())))?.emirate).toBe('');
-    });
-
-    it('TEMPORARY finds waiting activities oldest first', async () => {
-      const { model, svc } = setup();
-      const c = chain([]);
-      model.find.mockReturnValue(c);
-      await svc.findWaiting(new Date());
-      expect(c.sort).toHaveBeenCalledWith({ submittedAt: 1 });
-    });
-
     it('getVerificationSubject returns only the planned fields: emirate, no coordinates, area or user id', async () => {
       const { model, svc } = setup();
       expect(await svc.getVerificationSubject('nope')).toBeNull();

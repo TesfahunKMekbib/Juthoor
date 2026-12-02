@@ -113,27 +113,17 @@ describe('OTHER prompts', () => {
 describe('agent input and mock for OTHER', () => {
   it('carries no coordinates or user ids and flags the environmental check', () => {
     const subject = {
-      id: 'a1',
-      userId: 'u1-secret',
-      activityTypeId: 't1',
-      status: 'submitted' as const,
       description: 'd',
-      doneAt: new Date('2026-11-25T10:00:00Z'),
+      doneAt: '2026-11-25T10:00:00.000Z',
       answers: { activityName: 'Seeds' },
       amount: null,
-      photos: [],
       emirate: 'Dubai',
+      type: { code: 'OTHER', category: 'other', descriptionEn: 'Other', neededKinds: ['photo'] },
     };
-    const type = {
-      code: 'OTHER',
-      category: 'other',
-      description: { en: 'Other', ar: 'x' },
-      photoRules: { neededKinds: ['photo'] },
-    } as never;
-    const i = buildAgentInput(subject, type, []);
+    const i = buildAgentInput(subject, []);
     expect(i.type.environmentalCheck).toBe(true);
     expect(i.amount).toBeNull();
-    expect(JSON.stringify(i)).not.toMatch(/u1-secret|latitude|longitude|"lat"|"lng"/);
+    expect(JSON.stringify(i)).not.toMatch(/latitude|longitude|"lat"|"lng"/);
   });
 
   it('mock produces valid OTHER and non-OTHER claim findings', async () => {

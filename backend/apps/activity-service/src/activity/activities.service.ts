@@ -28,7 +28,7 @@ import {
   type StoredPhoto,
 } from '../../../../libs/integration/storage/photo-storage.js';
 import { ActivityTypesService, type ActivityTypeRecord } from './activity-types.service.js';
-import { Activity, ACTIVITY_STATUSES, type ActivityLocation, type ActivityStatus } from './activity.schema.js';
+import { Activity, ACTIVITY_STATUSES, type ActivityLocation } from './activity.schema.js';
 import { LOCATION_CIPHER } from './activity.tokens.js';
 import { checkSubmission, type SubmissionInput } from './submission-rules.js';
 
@@ -42,20 +42,6 @@ type ActivityRecord = Activity & {
 type TypeRecord = ActivityTypeRecord;
 
 export { WAITING_STATUSES };
-
-/** TEMPORARY (removed in T4b): in-process view used by verification until the internal API replaces it. */
-export interface VerificationSubject {
-  id: string;
-  userId: string;
-  activityTypeId: string;
-  status: ActivityStatus;
-  description: string;
-  doneAt: Date;
-  answers: Record<string, string | number>;
-  amount: { value: number; unit: string } | null;
-  photos: { fileId: Types.ObjectId; kind: string; mimeType: string }[];
-  emirate: string;
-}
 export type DecidedStatus = 'accepted' | 'returned_for_correction' | 'rejected';
 
 /** Set by verification-service when retries are used up; the activity must never go back to "retrying" (FR-028, Q-E4). */
@@ -363,34 +349,6 @@ export class ActivitiesService {
         neededKinds: [...type.photoRules.neededKinds],
       },
     };
-  }
-
-  /** TEMPORARY (removed in T4b): in-process read for the verification worker; the emirate only (NFR-004, NFR-007). */
-  async getForVerification(activityId: string): Promise<VerificationSubject | null> {
-    if (!isValidObjectId(activityId)) return null;
-    const a = await this.activities.findOne({ _id: new Types.ObjectId(activityId) }).lean<ActivityRecord>();
-    if (!a) return null;
-    return {
-      id: String(a._id),
-      userId: String(a.userId),
-      activityTypeId: String(a.activityTypeId),
-      status: a.status,
-      description: a.description,
-      doneAt: a.doneAt,
-      answers: a.answers ?? {},
-      amount: a.amount ? { value: a.amount.value, unit: a.amount.unit } : null,
-      photos: a.photos.map((p) => ({ fileId: p.fileId, kind: p.kind, mimeType: p.mimeType })),
-      emirate: this.decryptLocation(a)?.emirate ?? '',
-    };
-  }
-
-  /** TEMPORARY (removed in T4b): lost-event recovery now comes from the outbox. */
-  findWaiting(submittedBefore: Date, limit = 20) {
-    return this.activities
-      .find({ status: 'submitted', submittedAt: { $lte: submittedBefore } })
-      .sort({ submittedAt: 1 })
-      .limit(limit)
-      .lean<ActivityRecord[]>();
   }
 
   /** One photo of an activity for verification-service; no owner check, the service key is the credential. */

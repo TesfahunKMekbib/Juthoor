@@ -73,20 +73,4 @@ export default tseslint.config(
       ],
     },
   },
-  {
-    // TEMPORARY allow-list (remove in T4b): the existing verification -> activity coupling that T4 replaces
-    // with the SubjectSource/PhotoSource ports and contracts. Do not add entries; T4b deletes this block.
-    files: [
-      'apps/verification-service/src/verification/agent-input.ts',
-      'apps/verification-service/src/verification/verification.module.ts',
-      'apps/verification-service/src/verification/verification.service.ts',
-      'apps/verification-service/src/verification/verification.service.spec.ts',
-    ],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        { patterns: [{ group: ['**/dev/**', '**/dev'], message: 'src/dev is development-only (ADR-0010).' }] },
-      ],
-    },
-  },
 );
