@@ -3,7 +3,6 @@ import sharp from 'sharp';
 import { BadRequestException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { createLocationCipher } from '../../../../libs/common/config/app-config.js';
-import { InMemoryEventBus } from '../../../../libs/messaging/index.js';
 import { SharpEvidenceSanitizer } from '../../../../libs/integration/image/sharp-evidence-sanitizer.js';
 import { InMemoryPhotoStorage } from '../../../../libs/integration/storage/in-memory-photo-storage.js';
 import { ActivitiesService } from './activities.service.js';
@@ -23,7 +22,8 @@ const type = {
   name: { en: 'Tree', ar: 'Tree' },
   formFields: [],
   amount: { unit: 'trees', min: 1, max: 10 },
-  photoRules: { minPhotos: 1, maxPhotos: 2, neededKinds: [], maxSizeMB: 1 },
+  description: { en: 'Plant a tree', ar: 'x' },
+  photoRules: { minPhotos: 1, maxPhotos: 2, neededKinds: ['photo'], maxSizeMB: 1 },
 };
 const cipher = createLocationCipher('ab'.repeat(32));
 let file: { originalname: string; mimetype: string; size: number; buffer: Buffer };
@@ -76,64 +76,49 @@ function setup() {
   };
   const types = { findById: mockFn().mockResolvedValue(type), findByIds: mockFn().mockResolvedValue([type]) };
   const photos = new InMemoryPhotoStorage();
-  const events = new InMemoryEventBus();
-  const publish = jest.spyOn(events, 'publish');
   // Mocks stand in for the Mongoose model and the types service; cast through unknown.
   const svc = new ActivitiesService(
     model as unknown as ConstructorParameters<typeof ActivitiesService>[0],
     types as unknown as ConstructorParameters<typeof ActivitiesService>[1],
     photos,
-    events,
     new SharpEvidenceSanitizer(),
     cipher,
   );
-  return { model, types, photos, publish, svc };
+  return { model, types, photos, svc };
 }
 
 describe('ActivitiesService', () => {
   describe('submit', () => {
     it('returns the existing activity with created:false for a repeated submitKey (FR-015)', async () => {
-      const { model, svc, photos, publish } = setup();
+      const { model, svc, photos } = setup();
       model.findOne.mockReturnValue(chain(storedActivity()));
       const r = await svc.submit(userId, data(), [file], 'key-1');
       expect(r.created).toBe(false);
       expect(model.create).not.toHaveBeenCalled();
       expect(photos.files.size).toBe(0);
-      expect(publish).not.toHaveBeenCalled();
     });
 
-    it('creates once, stores photos and publishes ActivitySubmitted keyed by activityId (FR-015)', async () => {
-      const { model, svc, photos, publish } = setup();
+    it('creates once, stores photos and writes ActivitySubmitted to the outbox in the same insert (FR-015)', async () => {
+      const { model, svc, photos } = setup();
       model.findOne.mockReturnValue(chain(null));
       const rec = storedActivity();
       model.create.mockResolvedValue({ toObject: () => rec });
       const r = await svc.submit(userId, data(), [file], '  key-2 ');
       expect(r.created).toBe(true);
       expect(photos.files.size).toBe(1);
-      expect(model.create).toHaveBeenCalledWith(expect.objectContaining({ submitKey: 'key-2', status: 'submitted' }));
-      expect(publish).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'ActivitySubmitted',
-          activityId: String(rec._id),
-          payload: expect.objectContaining({ activityTypeCode: 'tree' }),
-        }),
-      );
-    });
-
-    it('a rejecting bus never fails the submit and the log carries only the eventId', async () => {
-      const { model, svc, publish } = setup();
-      publish.mockRejectedValue(new Error('secret-description'));
-      const logged: string[] = [];
-      jest
-        .spyOn((svc as unknown as { logger: { error: (m: string) => void } }).logger, 'error')
-        .mockImplementation((m: string) => void logged.push(m));
-      model.findOne.mockReturnValue(chain(null));
-      const rec = storedActivity();
-      model.create.mockResolvedValue({ toObject: () => rec });
-      const r = await svc.submit(userId, data(), [file], 'key-3');
-      expect(r.created).toBe(true);
-      await new Promise((res) => setImmediate(res));
-      expect(logged).toEqual([`Event publish failed (eventId=ActivitySubmitted:${String(rec._id)})`]);
+      expect(model.create).toHaveBeenCalledTimes(1);
+      const doc = model.create.mock.calls[0][0];
+      expect(doc).toMatchObject({ submitKey: 'key-2', status: 'submitted' });
+      expect(doc.outbox).toHaveLength(1);
+      expect(doc.outbox[0]).toMatchObject({
+        eventId: `ActivitySubmitted:${String(doc._id)}`,
+        type: 'ActivitySubmitted',
+        producer: 'activity-service',
+        payload: { userId, activityTypeCode: 'tree', category: 'planting' },
+        publishedAt: null,
+      });
+      // IDs and codes only: no description, emirate or coordinates in the event (NFR-004, NFR-007)
+      expect(JSON.stringify(doc.outbox)).not.toMatch(/Planted|Dubai/);
     });
 
     it('generates a submit key when none is given', async () => {
@@ -164,7 +149,7 @@ describe('ActivitiesService', () => {
     });
 
     it('stores the manual emirate only in encrypted form, never stray coordinates (FR-012, NFR-004, NFR-007)', async () => {
-      const { model, svc, publish } = setup();
+      const { model, svc } = setup();
       model.findOne.mockReturnValue(chain(null));
       model.create.mockResolvedValue({ toObject: () => storedActivity() });
       const loc = { source: 'manual', emirate: 'Abu Dhabi', area: 'Reem', coordinates: { lat: 24.4539, lng: 54.3773 } };
@@ -176,7 +161,6 @@ describe('ActivitiesService', () => {
       expect(json).not.toContain('coordinates');
       expect(doc.location).toBeUndefined();
       expect(cipher.decryptJson(doc.locationEnc)).toEqual({ emirate: 'Abu Dhabi', area: 'Reem' });
-      expect(JSON.stringify(publish.mock.calls)).not.toContain('24.45');
     });
 
     it('refuses a device location this phase and stores nothing (FR-020 deferred, Q-E3)', async () => {
@@ -400,57 +384,94 @@ describe('ActivitiesService', () => {
     });
   });
 
-  describe('decide / findWaiting', () => {
+  describe('decide / markPending / internal reads', () => {
     const decided = (over: Record<string, unknown> = {}) =>
       storedActivity({ status: 'accepted', userId: new Types.ObjectId(), ...over });
-    it('decides from submitted, then from pending_technical_processing, with the reason code in history (FR-028)', async () => {
-      const { model, svc, publish } = setup();
-      model.findOneAndUpdate.mockReturnValueOnce(chain(null)).mockReturnValueOnce(chain(decided()));
+    const waiting = (over: Record<string, unknown> = {}) =>
+      storedActivity({ status: 'submitted', userId: new Types.ObjectId(), ...over });
+    const outboxOf = (model: ReturnType<typeof setup>['model']) =>
+      model.findOneAndUpdate.mock.calls[0][1].$push.outbox.$each as {
+        type: string;
+        eventId: string;
+        payload: Record<string, unknown>;
+      }[];
+
+    it('decides from the status it read, with the reason code in history and the events in the same update (FR-028)', async () => {
+      const { model, svc } = setup();
       const id = new Types.ObjectId();
-      const r = await svc.decide(id, 'accepted', null);
-      expect(r).not.toBeNull();
-      expect(model.findOneAndUpdate.mock.calls[0][0]).toEqual({ _id: id, status: 'submitted' });
-      expect(model.findOneAndUpdate.mock.calls[1][0]).toEqual({ _id: id, status: 'pending_technical_processing' });
-      expect(model.findOneAndUpdate.mock.calls[1][1].$push.statusHistory).toMatchObject({
+      model.findOne.mockReturnValueOnce(chain(waiting({ status: 'pending_technical_processing' })));
+      model.findOneAndUpdate.mockReturnValueOnce(chain(decided()));
+      expect(await svc.decide(id, 'accepted', null)).not.toBeNull();
+      expect(model.findOne.mock.calls[0][0]).toEqual({
+        _id: id,
+        status: { $in: ['submitted', 'pending_technical_processing'] },
+      });
+      expect(model.findOneAndUpdate.mock.calls[0][0]).toEqual({ _id: id, status: 'pending_technical_processing' });
+      const update = model.findOneAndUpdate.mock.calls[0][1];
+      expect(update.$push.statusHistory).toMatchObject({
         from: 'pending_technical_processing',
         to: 'accepted',
         reasonCode: null,
       });
-      expect(publish.mock.calls.map((c) => c[0].type)).toEqual(['ActivityDecided', 'ActivityAccepted']);
-      expect(publish.mock.calls[1]![0].payload).toMatchObject({ activityTypeCode: 'tree', category: 'planting' });
+      const events = outboxOf(model);
+      expect(events.map((e) => e.type)).toEqual(['ActivityDecided', 'ActivityAccepted']);
+      expect(events[1]!.payload).toMatchObject({
+        activityTypeCode: 'tree',
+        category: 'planting',
+        amount: { value: 2, unit: 'trees' },
+      });
     });
-    it('decide changes only status fields, never the submitted details (FR-015, AC 5)', async () => {
+
+    it('decide changes only status fields and the outbox, never the submitted details (FR-015, AC 5)', async () => {
       const { model, svc } = setup();
+      model.findOne.mockReturnValueOnce(chain(waiting()));
       model.findOneAndUpdate.mockReturnValueOnce(chain(decided()));
       await svc.decide(new Types.ObjectId(), 'rejected', 'verification.evidenceUnrelated');
       const update = model.findOneAndUpdate.mock.calls[0][1];
       expect(Object.keys(update).sort()).toEqual(['$push', '$set']);
       expect(Object.keys(update.$set).sort()).toEqual(['resultReasonCode', 'status']);
-      expect(Object.keys(update.$push)).toEqual(['statusHistory']);
+      expect(Object.keys(update.$push).sort()).toEqual(['outbox', 'statusHistory']);
     });
-    it('returns null and publishes nothing when another worker already decided (FR-015, FR-028)', async () => {
-      const { model, svc, publish } = setup();
-      model.findOneAndUpdate.mockReturnValue(chain(null));
+
+    it('is a no-op for a duplicate or late delivery: already decided, or lost the race (FR-015, FR-028)', async () => {
+      const { model, svc } = setup();
+      model.findOne.mockReturnValueOnce(chain(null));
       expect(await svc.decide(new Types.ObjectId(), 'rejected', 'verification.evidenceUnrelated')).toBeNull();
-      expect(publish).not.toHaveBeenCalled();
+      expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+      model.findOne.mockReturnValueOnce(chain(waiting()));
+      model.findOneAndUpdate.mockReturnValueOnce(chain(null)); // another consumer won between read and write
+      expect(await svc.decide(new Types.ObjectId(), 'rejected', 'verification.evidenceUnrelated')).toBeNull();
     });
-    it('publishes ActivityDecided but not ActivityAccepted for a non-accepted outcome (FR-046)', async () => {
-      const { model, svc, publish } = setup();
+
+    it('writes ActivityDecided but not ActivityAccepted for a non-accepted outcome (FR-046)', async () => {
+      const { model, svc } = setup();
+      model.findOne.mockReturnValueOnce(chain(waiting()));
       model.findOneAndUpdate.mockReturnValue(chain(decided({ status: 'rejected' })));
       await svc.decide(new Types.ObjectId(), 'rejected', 'verification.evidenceUnrelated');
-      expect(publish.mock.calls.map((c) => c[0].type)).toEqual(['ActivityDecided']);
-      expect(publish.mock.calls[0]![0].payload).toMatchObject({
-        status: 'rejected',
-        reasonCode: 'verification.evidenceUnrelated',
-      });
+      const events = outboxOf(model);
+      expect(events.map((e) => e.type)).toEqual(['ActivityDecided']);
+      expect(events[0]!.payload).toMatchObject({ status: 'rejected', reasonCode: 'verification.evidenceUnrelated' });
     });
-    it('skips ActivityAccepted, logging only the id, when the type is gone', async () => {
-      const { model, svc, publish, types } = setup();
-      types.findById.mockRejectedValue(new Error('gone'));
+
+    it('ActivityAccepted for category "other" carries amount null when there is no quantity (FR-043-045)', async () => {
+      const { model, svc, types } = setup();
+      types.findById.mockResolvedValue({ ...type, code: 'OTHER', category: 'other' });
+      model.findOne.mockReturnValueOnce(chain(waiting({ amount: null })));
       model.findOneAndUpdate.mockReturnValue(chain(decided()));
       await svc.decide(new Types.ObjectId(), 'accepted', null);
-      expect(publish.mock.calls.map((c) => c[0].type)).toEqual(['ActivityDecided']);
+      const accepted = outboxOf(model).find((e) => e.type === 'ActivityAccepted')!;
+      expect(accepted.payload).toMatchObject({ category: 'other', amount: null });
     });
+
+    it('skips ActivityAccepted, logging only the id, when the type is gone', async () => {
+      const { model, svc, types } = setup();
+      types.findById.mockRejectedValue(new Error('gone'));
+      model.findOne.mockReturnValueOnce(chain(waiting()));
+      model.findOneAndUpdate.mockReturnValue(chain(decided()));
+      await svc.decide(new Types.ObjectId(), 'accepted', null);
+      expect(outboxOf(model).map((e) => e.type)).toEqual(['ActivityDecided']);
+    });
+
     it('markPending moves submitted once, then only updates the reason code (FR-028)', async () => {
       const { model, svc } = setup();
       const id = new Types.ObjectId();
@@ -464,10 +485,21 @@ describe('ActivitiesService', () => {
       expect(model.findOneAndUpdate.mock.calls[1][0]).toEqual({
         _id: id,
         status: 'pending_technical_processing',
-        resultReasonCode: { $ne: 'processing.failedPermanently' },
+        resultReasonCode: { $nin: ['processing.failedPermanently', 'processing.failedPermanently'] },
       });
     });
-    it('getForVerification returns what the worker needs, with the emirate and no coordinates', async () => {
+
+    it('markPending never lets a late "retrying" overwrite "failedPermanently" (out-of-order delivery)', async () => {
+      const { model, svc } = setup();
+      const id = new Types.ObjectId();
+      model.findOneAndUpdate.mockReturnValueOnce(chain(null)).mockReturnValueOnce(chain(null));
+      await svc.markPending(id, 'processing.retrying');
+      expect(model.findOneAndUpdate.mock.calls[1][0].resultReasonCode).toEqual({
+        $nin: ['processing.retrying', 'processing.failedPermanently'],
+      });
+    });
+
+    it('TEMPORARY getForVerification returns what the worker needs, with the emirate and no coordinates', async () => {
       const { model, svc } = setup();
       expect(await svc.getForVerification('nope')).toBeNull();
       model.findOne.mockReturnValueOnce(chain(null));
@@ -482,17 +514,86 @@ describe('ActivitiesService', () => {
             userId: new Types.ObjectId(),
             locationEnc: { v: 1, iv: 'x', tag: 'x', ct: 'x' },
             answers: undefined,
+            amount: null,
           }),
         ),
       );
       expect((await svc.getForVerification(String(new Types.ObjectId())))?.emirate).toBe('');
     });
-    it('finds waiting activities oldest first', async () => {
+
+    it('TEMPORARY finds waiting activities oldest first', async () => {
       const { model, svc } = setup();
       const c = chain([]);
       model.find.mockReturnValue(c);
       await svc.findWaiting(new Date());
       expect(c.sort).toHaveBeenCalledWith({ submittedAt: 1 });
+    });
+
+    it('getVerificationSubject returns only the planned fields: emirate, no coordinates, area or user id', async () => {
+      const { model, svc } = setup();
+      expect(await svc.getVerificationSubject('nope')).toBeNull();
+      model.findOne.mockReturnValueOnce(chain(null));
+      expect(await svc.getVerificationSubject(String(new Types.ObjectId()))).toBeNull();
+      const fileId = new Types.ObjectId();
+      model.findOne.mockReturnValueOnce(
+        chain(
+          storedActivity({ userId: new Types.ObjectId(), photos: [{ fileId, kind: 'photo', mimeType: 'image/jpeg' }] }),
+        ),
+      );
+      const r = await svc.getVerificationSubject(String(new Types.ObjectId()));
+      expect(Object.keys(r!).sort()).toEqual(
+        ['amount', 'answers', 'description', 'doneAt', 'emirate', 'id', 'photos', 'status', 'type'].sort(),
+      );
+      expect(r).toMatchObject({
+        emirate: 'Dubai',
+        status: 'submitted',
+        amount: { value: 2, unit: 'trees' },
+        photos: [{ id: String(fileId), kind: 'photo', mimeType: 'image/jpeg' }],
+        type: { code: 'tree', category: 'planting', descriptionEn: 'Plant a tree', neededKinds: ['photo'] },
+      });
+      expect(typeof r!.doneAt).toBe('string');
+      expect(JSON.stringify(r)).not.toMatch(/Marina|userId/);
+      model.findOne.mockReturnValueOnce(
+        chain(
+          storedActivity({
+            userId: new Types.ObjectId(),
+            locationEnc: { v: 1, iv: 'x', tag: 'x', ct: 'x' },
+            answers: undefined,
+            amount: null,
+          }),
+        ),
+      );
+      const broken = await svc.getVerificationSubject(String(new Types.ObjectId()));
+      expect(broken).toMatchObject({ emirate: '', answers: {}, amount: null });
+    });
+
+    it('getVerificationSubject lets a missing type surface as an error, not as "not found" (FR-028)', async () => {
+      const { model, svc, types } = setup();
+      types.findById.mockRejectedValue(new NotFoundException());
+      model.findOne.mockReturnValueOnce(chain(storedActivity({ userId: new Types.ObjectId() })));
+      await expect(svc.getVerificationSubject(String(new Types.ObjectId()))).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('getPhotoForVerification reads a photo of that activity only; anything else is 404', async () => {
+      const { model, svc, photos } = setup();
+      const stored = await photos.save(
+        { originalname: 'p.jpg', mimetype: 'image/jpeg', size: 3, buffer: Buffer.from([1, 2, 3]) },
+        { userId, kind: 'photo' },
+      );
+      const activityId = String(new Types.ObjectId());
+      model.findOne.mockReturnValueOnce(chain(storedActivity()));
+      const file = await svc.getPhotoForVerification(activityId, String(stored.fileId));
+      expect(file.mimeType).toBe('image/jpeg');
+      expect(model.findOne.mock.calls[0][0]).toMatchObject({ 'photos.fileId': stored.fileId });
+      model.findOne.mockReturnValueOnce(chain(null));
+      await expect(svc.getPhotoForVerification(activityId, String(stored.fileId))).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(svc.getPhotoForVerification('bad', String(stored.fileId))).rejects.toBeInstanceOf(NotFoundException);
+      model.findOne.mockReturnValueOnce(chain(storedActivity()));
+      await expect(svc.getPhotoForVerification(activityId, String(new Types.ObjectId()))).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
   });
 });

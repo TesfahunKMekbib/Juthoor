@@ -7,8 +7,13 @@ import {
   type ErrorDetail,
   ValidationFailedException,
 } from '../../../../libs/common/errors/validation-failed.exception.js';
-import { createEnvelope, type EventEnvelope } from '../../../../libs/contracts/index.js';
-import { EventBus } from '../../../../libs/messaging/index.js';
+import {
+  createEnvelope,
+  WAITING_STATUSES,
+  type EventEnvelope,
+  type VerificationSubjectDto,
+} from '../../../../libs/contracts/index.js';
+import { toOutboxRecord } from '../../../../libs/messaging/mongo-outbox.js';
 import {
   EVIDENCE_SANITIZER,
   EvidenceRejectedError,
@@ -36,10 +41,9 @@ type ActivityRecord = Activity & {
 };
 type TypeRecord = ActivityTypeRecord;
 
-/** Statuses from which verification may still decide (ADR-0005, FR-028). */
-export const WAITING_STATUSES = ['submitted', 'pending_technical_processing'] as const;
-export type DecidedStatus = 'accepted' | 'returned_for_correction' | 'rejected';
+export { WAITING_STATUSES };
 
+/** TEMPORARY (removed in T4b): in-process view used by verification until the internal API replaces it. */
 export interface VerificationSubject {
   id: string;
   userId: string;
@@ -52,6 +56,10 @@ export interface VerificationSubject {
   photos: { fileId: Types.ObjectId; kind: string; mimeType: string }[];
   emirate: string;
 }
+export type DecidedStatus = 'accepted' | 'returned_for_correction' | 'rejected';
+
+/** Set by verification-service when retries are used up; the activity must never go back to "retrying" (FR-028, Q-E4). */
+const FAILED_PERMANENTLY = 'processing.failedPermanently';
 
 const MB = 1024 * 1024;
 const MAX_PHOTO_DIMENSION = 2560;
@@ -64,7 +72,6 @@ export class ActivitiesService {
     @InjectModel(Activity.name) private readonly activities: Model<Activity>,
     private readonly types: ActivityTypesService,
     @Inject(PHOTO_STORAGE) private readonly photos: PhotoStorage,
-    private readonly events: EventBus,
     @Inject(EVIDENCE_SANITIZER) private readonly sanitizer: EvidenceSanitizer,
     @Inject(LOCATION_CIPHER) private readonly cipher: FieldCipher,
   ) {}
@@ -122,7 +129,17 @@ export class ActivitiesService {
         );
       }
       const now = new Date();
+      const submittedId = new Types.ObjectId();
+      // The event is written with the activity in one insert (outbox), so a crash cannot lose it (FR-015, FR-028).
+      const submitted = createEnvelope(
+        'ActivitySubmitted',
+        String(submittedId),
+        PRODUCER,
+        { userId, activityTypeCode: type.code, category: type.category, submittedAt: now.toISOString() },
+        { now },
+      );
       const created = await this.activities.create({
+        _id: submittedId,
         userId: userObjectId,
         activityTypeId: type._id,
         typeVersion: type.version,
@@ -136,6 +153,7 @@ export class ActivitiesService {
         submitKey,
         statusHistory: [{ from: null, to: 'submitted', reasonCode: null, at: now }],
         submittedAt: now,
+        outbox: [toOutboxRecord(submitted)],
       });
       record = created.toObject() as ActivityRecord;
     } catch (err) {
@@ -148,25 +166,7 @@ export class ActivitiesService {
       throw err;
     }
 
-    // Published only after the activity is safely stored, outside the photo-cleanup block, so a
-    // downstream failure can never leave a saved activity pointing at deleted photos (FR-015, FR-028).
-    const submittedId = String(record._id);
-    this.publishEvent(
-      createEnvelope('ActivitySubmitted', submittedId, PRODUCER, {
-        userId,
-        activityTypeCode: type.code,
-        category: type.category,
-        submittedAt: record.submittedAt.toISOString(),
-      }),
-    );
     return { created: true, activity: await this.toView(record, type) };
-  }
-
-  /** Fire-and-forget publish. A failure is logged by eventId only (no payload) and never reaches the caller. */
-  private publishEvent(envelope: EventEnvelope): void {
-    this.events.publish(envelope).catch(() => {
-      this.logger.error(`Event publish failed (eventId=${envelope.eventId})`);
-    });
   }
 
   private async sanitizeAll(files: PhotoToStore[], maxBytes: number): Promise<SanitizedEvidence[]> {
@@ -233,50 +233,65 @@ export class ActivitiesService {
 
   /**
    * Moves an activity to a final status from submitted or pending_technical_processing. The update is
-   * conditional on the current status, so with several workers only the winning write returns a record
-   * and publishes events; losers get null (FR-015, FR-028). ActivityAccepted is published only for accepted
-   * (FR-032, FR-046). Reason codes are stored on the status history (plan section 4).
+   * conditional on the status read just before, so with several consumers or duplicate deliveries only the
+   * winning write returns a record; losers and late deliveries get null and change nothing (FR-015, FR-028).
+   * The events are pushed to the embedded outbox in the same update (ActivityDecided; ActivityAccepted only for
+   * accepted, FR-032, FR-046), so they are published once the winning write has happened. Reason codes are
+   * stored on the status history (plan section 4).
    */
   async decide(activityId: Types.ObjectId, to: DecidedStatus, reasonCode: string | null) {
+    const current = await this.activities
+      .findOne({ _id: activityId, status: { $in: [...WAITING_STATUSES] } })
+      .lean<ActivityRecord>();
+    if (!current) return null;
     const now = new Date();
-    let record: ActivityRecord | null = null;
-    for (const from of WAITING_STATUSES) {
-      record = await this.activities
-        .findOneAndUpdate(
-          { _id: activityId, status: from },
-          {
-            $set: { status: to, resultReasonCode: reasonCode },
-            $push: { statusHistory: { from, to, reasonCode, at: now } },
-          },
-          { returnDocument: 'after' },
-        )
-        .lean<ActivityRecord>();
-      if (record) break;
-    }
-    if (!record) return null;
-    const id = String(record._id);
-    const userId = String(record.userId);
-    this.publishEvent(
-      createEnvelope('ActivityDecided', id, PRODUCER, { userId, status: to, reasonCode, decidedAt: now.toISOString() }),
-    );
+    const id = String(current._id);
+    const events: EventEnvelope[] = [
+      createEnvelope(
+        'ActivityDecided',
+        id,
+        PRODUCER,
+        { userId: String(current.userId), status: to, reasonCode, decidedAt: now.toISOString() },
+        { now },
+      ),
+    ];
     if (to === 'accepted') {
-      const type = await this.types.findById(String(record.activityTypeId)).catch(() => undefined);
+      const type = await this.types.findById(String(current.activityTypeId)).catch(() => undefined);
       if (type) {
         // Impact consumers must skip category "other": it has no calculation method (FR-043-045).
-        this.publishEvent(
-          createEnvelope('ActivityAccepted', id, PRODUCER, {
-            userId,
-            activityTypeCode: type.code,
-            category: type.category,
-            amount: record.amount ? { value: record.amount.value, unit: record.amount.unit } : null,
-            doneAt: record.doneAt.toISOString(),
-          }),
+        events.push(
+          createEnvelope(
+            'ActivityAccepted',
+            id,
+            PRODUCER,
+            {
+              userId: String(current.userId),
+              activityTypeCode: type.code,
+              category: type.category,
+              amount: current.amount ? { value: current.amount.value, unit: current.amount.unit } : null,
+              doneAt: current.doneAt.toISOString(),
+            },
+            { now },
+          ),
         );
       } else {
         this.logger.error(`ActivityAccepted not published: type missing (activityId=${id})`);
       }
     }
-    return record;
+    const from = current.status;
+    return this.activities
+      .findOneAndUpdate(
+        { _id: activityId, status: from },
+        {
+          $set: { status: to, resultReasonCode: reasonCode },
+          $push: {
+            statusHistory: { from, to, reasonCode, at: now },
+            outbox: { $each: events.map((e) => toOutboxRecord(e)) },
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .lean<ActivityRecord>();
   }
 
   /**
@@ -300,7 +315,12 @@ export class ActivitiesService {
     if (moved) return moved;
     return this.activities
       .findOneAndUpdate(
-        { _id: activityId, status: 'pending_technical_processing', resultReasonCode: { $ne: reasonCode } },
+        {
+          _id: activityId,
+          status: 'pending_technical_processing',
+          // Out-of-order safe: a late "retrying" never overwrites the terminal "failedPermanently".
+          resultReasonCode: { $nin: [reasonCode, FAILED_PERMANENTLY] },
+        },
         {
           $set: { resultReasonCode: reasonCode },
           $push: {
@@ -318,9 +338,34 @@ export class ActivitiesService {
   }
 
   /**
-   * What the verification worker needs. Internal use only (never an HTTP view): the emirate comes from the
-   * encrypted location; coordinates are never stored (NFR-004, NFR-007).
+   * What verification-service needs, served on the internal API only (never an HTTP view for participants). The
+   * emirate comes from the encrypted location; coordinates and area are never returned (NFR-004, NFR-007).
    */
+  async getVerificationSubject(activityId: string): Promise<VerificationSubjectDto | null> {
+    if (!isValidObjectId(activityId)) return null;
+    const a = await this.activities.findOne({ _id: new Types.ObjectId(activityId) }).lean<ActivityRecord>();
+    if (!a) return null;
+    // A missing type is a data fault, not "no such activity": let it surface as a technical failure (FR-028).
+    const type = await this.types.findById(String(a.activityTypeId));
+    return {
+      id: String(a._id),
+      status: a.status,
+      description: a.description,
+      doneAt: a.doneAt.toISOString(),
+      answers: a.answers ?? {},
+      amount: a.amount ? { value: a.amount.value, unit: a.amount.unit } : null,
+      emirate: this.decryptLocation(a)?.emirate ?? '',
+      photos: a.photos.map((p) => ({ id: String(p.fileId), kind: p.kind, mimeType: p.mimeType })),
+      type: {
+        code: type.code,
+        category: type.category,
+        descriptionEn: type.description.en,
+        neededKinds: [...type.photoRules.neededKinds],
+      },
+    };
+  }
+
+  /** TEMPORARY (removed in T4b): in-process read for the verification worker; the emirate only (NFR-004, NFR-007). */
   async getForVerification(activityId: string): Promise<VerificationSubject | null> {
     if (!isValidObjectId(activityId)) return null;
     const a = await this.activities.findOne({ _id: new Types.ObjectId(activityId) }).lean<ActivityRecord>();
@@ -339,12 +384,27 @@ export class ActivitiesService {
     };
   }
 
+  /** TEMPORARY (removed in T4b): lost-event recovery now comes from the outbox. */
   findWaiting(submittedBefore: Date, limit = 20) {
     return this.activities
       .find({ status: 'submitted', submittedAt: { $lte: submittedBefore } })
       .sort({ submittedAt: 1 })
       .limit(limit)
       .lean<ActivityRecord[]>();
+  }
+
+  /** One photo of an activity for verification-service; no owner check, the service key is the credential. */
+  async getPhotoForVerification(activityId: string, photoId: string) {
+    const notFound = () => new NotFoundException({ code: 'photo.notFound', message: 'Photo not found' });
+    if (!isValidObjectId(activityId) || !isValidObjectId(photoId)) throw notFound();
+    const fileId = new Types.ObjectId(photoId);
+    const owned = await this.activities
+      .findOne({ _id: new Types.ObjectId(activityId), 'photos.fileId': fileId })
+      .lean<ActivityRecord>();
+    if (!owned) throw notFound();
+    const file = await this.photos.read(fileId);
+    if (!file) throw notFound();
+    return file;
   }
 
   private parseData(raw: string | undefined): SubmissionInput {

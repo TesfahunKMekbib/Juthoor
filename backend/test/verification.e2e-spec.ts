@@ -32,6 +32,7 @@ const restoreBase = setEnv({
   UPLOAD_MAX_FILE_MB: '1',
   UPLOAD_MAX_FILES: '6',
   LOCATION_ENCRYPTION_KEY: KEY,
+  OUTBOX_POLL_MS: '50', // decisions and events now reach the other service through the outbox relay
 });
 
 const appEnv = (over: Record<string, string | undefined> = {}) => ({
@@ -109,6 +110,7 @@ interface Harness {
   conn: Connection;
   model: ControlModel;
   accepted: string[];
+  acceptedEvents: { activityId: string; payload: Json }[];
   decided: { activityId: string; status: string }[];
 }
 
@@ -123,10 +125,14 @@ async function bootHarness(): Promise<Harness> {
   const { EventBus } = await import('../libs/messaging/index.js');
   const events = app.get(EventBus);
   const accepted: string[] = [];
+  const acceptedEvents: { activityId: string; payload: Json }[] = [];
   const decided: { activityId: string; status: string }[] = [];
-  events.subscribe('ActivityAccepted', (e) => accepted.push(e.activityId));
+  events.subscribe('ActivityAccepted', (e) => {
+    accepted.push(e.activityId);
+    acceptedEvents.push({ activityId: e.activityId, payload: e.payload });
+  });
   events.subscribe('ActivityDecided', (e) => decided.push({ activityId: e.activityId, status: e.payload.status }));
-  return { app, base: urlOf(app), conn, model, accepted, decided };
+  return { app, base: urlOf(app), conn, model, accepted, acceptedEvents, decided };
 }
 
 async function seed(h: Harness): Promise<void> {
@@ -146,6 +152,19 @@ const finalStatus = (h: Harness, id: string, wanted: string[]) =>
   waitFor(
     () => statusOf(h, id),
     (a) => wanted.includes(a.status),
+  );
+/**
+ * The activity's outbox is eventually published (plan step 2): waits until every entry is marked published, so event
+ * assertions after it are exact. Decisions reach the activity through the relay and the consumers, never directly.
+ */
+const drained = (h: Harness, id: string) =>
+  waitFor(
+    async () => {
+      const a = await h.conn.collection('activities').findOne({ _id: new Types.ObjectId(id) });
+      const entries = (a?.outbox ?? []) as { publishedAt: Date | null }[];
+      return entries.length > 0 && entries.every((e) => e.publishedAt);
+    },
+    (done) => done,
   );
 const auditOf = (h: Harness, id: string) => h.conn.collection('auditEntries').find({ recordId: id }).toArray();
 const jobsOf = (h: Harness, id: string) =>
@@ -205,6 +224,28 @@ describe('phase A: real worker, mock provider (AC 14-18, 24, 25, 30)', () => {
     expect(b.acceptedAmount).toEqual({ value: 3, unit: 'bags' });
   });
 
+  it('publishes ActivityAccepted on the EventBus for category "other" with amount null and no extra fields (FR-043-045, FR-046)', async () => {
+    const other = await h.conn.collection('activityTypes').findOne({ code: 'OTHER' });
+    const id = await submit(h, {
+      activityTypeId: String(other!._id),
+      answers: { activityName: 'Mangrove seed collection' },
+      amount: undefined,
+    });
+    expect((await finalStatus(h, id, DECIDED)).status).toBe('accepted');
+    await drained(h, id);
+    const events = h.acceptedEvents.filter((e) => e.activityId === id);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.payload).toEqual({
+      userId: expect.stringMatching(/^[a-f0-9]{24}$/),
+      activityTypeCode: 'OTHER',
+      category: 'other',
+      amount: null,
+      doneAt: expect.any(String),
+    });
+    // No description, answers, emirate or area on the wire (NFR-004, NFR-007).
+    expect(JSON.stringify(events[0])).not.toMatch(/Mangrove|Zorb|Dubai/);
+  });
+
   it('accepts a high score, audits once with versions and no personal data, publishes Accepted once (FR-026, FR-054, AC 14-18, 24, 30)', async () => {
     const started = Date.now();
     const id = await submit(h);
@@ -243,6 +284,7 @@ describe('phase A: real worker, mock provider (AC 14-18, 24, 25, 30)', () => {
     }
 
     // AC 17: ActivityAccepted once for this activity; ActivityDecided once.
+    await drained(h, id);
     expect(h.accepted.filter((x) => x === id)).toHaveLength(1);
     expect(h.decided.filter((x) => x.activityId === id)).toEqual([{ activityId: id, status: 'accepted' }]);
     const jobs = await jobsOf(h, id);
@@ -258,6 +300,7 @@ describe('phase A: real worker, mock provider (AC 14-18, 24, 25, 30)', () => {
     expect(a.resultReasonCode).toBe('verification.evidenceUnclear');
     expect(a.acceptedAmount).toBeNull();
     expect(await auditOf(h, id)).toHaveLength(1);
+    await drained(h, id);
     expect(h.accepted).not.toContain(id);
     expect(h.decided.filter((x) => x.activityId === id).map((x) => x.status)).toEqual(['returned_for_correction']);
   });
@@ -313,6 +356,7 @@ describe('phase A: real worker, mock provider (AC 14-18, 24, 25, 30)', () => {
       'accepted',
     ]);
     expect((await auditOf(h, id)).filter((e) => e.action === 'verification.decision')).toHaveLength(1);
+    await drained(h, id);
     expect(h.accepted.filter((x) => x === id)).toHaveLength(1); // no duplicate Accepted on the retry path
     const jobs = await jobsOf(h, id);
     expect(jobs).toHaveLength(1); // no second job
@@ -431,19 +475,25 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
   const acceptedFor = (id: string) => [...h1.accepted, ...h2.accepted].filter((x) => x === id).length;
   const decisions = async (id: string) => (await auditOf(h1, id)).filter((e) => e.action === 'verification.decision');
 
+  // T4a: jobs are still created by the sweeper (findWaiting), not by an event consumer; T4b replaces this.
+  const jobQueued = (_id: string) => Promise.resolve();
+
   it('with the worker off a submission stays submitted until the service is driven', async () => {
     const id = await submit(h1);
+    await jobQueued(id); // the consumer only enqueues; nothing claims the job
     expect((await statusOf(h1, id)).status).toBe('submitted');
     expect(totalCalls()).toBe(0);
     await (await svc(h1)).sweep();
-    expect((await statusOf(h1, id)).status).toBe('accepted');
+    expect((await finalStatus(h1, id, DECIDED)).status).toBe('accepted');
   });
 
   it('two instances sweeping at once produce one decision, one audit entry, one Accepted (FR-015, FR-028, FR-054)', async () => {
     const id = await submit(h1);
+    await jobQueued(id);
     const [p1, p2] = await Promise.all([(await svc(h1)).sweep(), (await svc(h2)).sweep()]);
     expect(p1 + p2).toBe(1); // exactly one claim of the single job
-    expect((await statusOf(h1, id)).status).toBe('accepted');
+    expect((await finalStatus(h1, id, DECIDED)).status).toBe('accepted');
+    await drained(h1, id);
     expect(await decisions(id)).toHaveLength(1);
     expect(acceptedFor(id)).toBe(1);
     expect(totalCalls()).toBe(2); // one agent run: evidence + claim
@@ -454,7 +504,8 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
     const id = await submit(h1);
     const [a, b] = [await svc(h1), await svc(h2)];
     await Promise.all([a.onSubmitted(id), b.onSubmitted(id), a.onSubmitted(id)]);
-    expect((await statusOf(h1, id)).status).toBe('accepted');
+    expect((await finalStatus(h1, id, DECIDED)).status).toBe('accepted');
+    await drained(h1, id);
     expect(totalCalls()).toBe(2);
     expect(await auditOf(h1, id)).toHaveLength(1);
     expect(acceptedFor(id)).toBe(1);
@@ -475,8 +526,9 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
     expect(job.attempts).toBe(1);
     const [a, b] = [await svc(h1), await svc(h2)];
     await Promise.all([a.runJob(job), b.runJob(job)]);
-    const act = await statusOf(h1, id);
+    const act = await finalStatus(h1, id, DECIDED);
     expect(act.status).toBe('accepted');
+    await drained(h1, id);
     expect(act.statusHistory.map((s: Json) => s.to)).toEqual(['submitted', 'accepted']);
     expect(await decisions(id)).toHaveLength(1);
     expect(acceptedFor(id)).toBe(1);
@@ -500,9 +552,11 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
         : undefined;
     const id = await submit(h1);
     const s = await svc(h1);
+    await jobQueued(id);
     await s.sweep();
     await s.sweep();
-    expect((await statusOf(h1, id)).status).toBe('returned_for_correction'); // hard flag caps at 0.6
+    expect((await finalStatus(h1, id, DECIDED)).status).toBe('returned_for_correction'); // hard flag caps at 0.6
+    await drained(h1, id);
     const entries = await auditOf(h1, id);
     expect(entries.filter((e) => e.action === 'verification.decision')).toHaveLength(1);
     const flags = entries.filter((e) => e.action === 'verification.aiFlag');

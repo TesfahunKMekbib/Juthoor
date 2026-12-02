@@ -248,7 +248,7 @@ localised text for them is optional later (en + ar, NFR-016).
 | T2 | [backend] | Move-only: activity → `apps/activity-service/src`, verification + audit → `apps/verification-service/src`; boundary lint rule (temporary allow-list for the T4 coupling) | T1 | with T13 |
 | T13 | [backend] | **TLS (new):** `libs/common/tls` — load CA/cert/key from `TLS_*`, `minVersion: 'TLSv1.2'`, HTTPS server options + client agent factory, production plaintext boot rule + specs (no package) | T1 | with T2, T3 |
 | T3 | [backend] | `libs/contracts` + `libs/messaging`: envelope, topics, `EventBus` port, in-memory adapter (ex `EventsService`), outbox relay + specs | T1 | with T2, T13, T6, T7 |
-| T4a | [backend] | activity-service: embedded outbox on submit/decide, consumers for decided/deferred, internal subject/photo controller + service-key guard | T2, T3 | with T4b |
+| T4a | [backend] | activity-service: embedded outbox on submit/decide, consumers for decided/deferred, internal subject/photo controller + service-key guard — **Status: done (local commit, PR pending; notes below)** | T2, T3 | with T4b |
 | T4b | [backend] | verification-service: ports `SubjectSource`/`PhotoSource` (HTTP adapters **over HTTPS with the CA agent**), job outbox, drop `findWaiting`, narrow `buildAgentInput` type | T2, T3, T13 | with T4a |
 | T5 | [backend] | Kafka adapter on `@confluentinc/kafka-javascript` (package check ✔), topic bootstrap, DLQ; **`sasl_ssl` + `ssl.ca.location`** config | T3, T13 | with T4a/b |
 | T6 | [backend] | api-gateway app: routing whitelist, streaming proxy (fixed target allowlist; **HTTPS upstream with CA**), identity signing + `GatewayParticipantResolver`, throttler (§3.1 config), request id, health (package check ✔ ×2) | T1, T13 | with T3, T7 |
@@ -258,6 +258,15 @@ localised text for them is optional later (en + ar, NFR-016).
 | T10 | [qa] | Docker integration suite + `test:int` script, **incl. TLS negative tests (§6)** and rate-limit tests | T9 | — |
 | T11 | [ci] | e2e step (Q-E8) + docker-integration job (**fresh certs per run, `down -v`**) + `npm audit --audit-level=high --omit=dev` | T10 | — |
 | T12 | [docs] | traceability prefixes, plan/ADR status, architecture.md + CLAUDE.md layout (`chore:` hotspot PR); ADR-0004/0006 status notes already recorded 2026-11-25 | T8 | with T9–T11 |
+**T4a notes (done):** outbox entries are embedded `outbox[]` on the activity (`libs/messaging/mongo-outbox.ts`; partial
+index `outbox.publishedAt` `$type: null`); the relay leases entries it takes (`OUTBOX_LOCK_MS`) so several instances do not
+publish the same entry. `/internal/v1/**` is excluded from the `/api` prefix (`libs/common/http/global-prefix.ts`), is
+`@Public()` only to skip the participant guard, and needs `x-juthoor-service-key` (`INTERNAL_SERVICE_KEY`, >= 32 chars).
+`ActivityDecided` is still written with every decision because the e2e suite consumes it (plan section 2 defers it).
+`markPending` never lets "retrying" overwrite "failedPermanently" (order-insensitive). `getForVerification` and
+`findWaiting` stay as TEMPORARY in-process reads until T4b removes them. New env: `INTERNAL_SERVICE_KEY`,
+`OUTBOX_POLL_MS` (500), `OUTBOX_BATCH_SIZE` (50), `OUTBOX_LOCK_MS` (10000).
+
 **Reuse map (content unchanged, path only):** `src/common/**`→`libs/common/**`; `src/modules/integration/**`→
 `libs/integration/**`; `src/modules/activity/**`→`apps/activity-service/src/activity/**`;
 `src/modules/verification/**` (agent, decide-outcome, retry-policy, job store, worker) and `src/modules/audit/**`

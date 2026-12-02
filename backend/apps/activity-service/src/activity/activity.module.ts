@@ -1,15 +1,21 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { resolveInternalServiceKey } from '../../../../libs/common/internal/internal-config.js';
+import { INTERNAL_SERVICE_KEY, ServiceKeyGuard } from '../../../../libs/common/internal/service-key.guard.js';
+import { EventBus, OutboxRelay, OutboxRelayLifecycle, parseOutboxConfig } from '../../../../libs/messaging/index.js';
 import { createLocationCipher } from '../../../../libs/common/config/app-config.js';
 import { ImageModule } from '../../../../libs/integration/image/image.module.js';
 import { StorageModule } from '../../../../libs/integration/storage/storage.module.js';
 import { ActivitiesController } from './activities.controller.js';
 import { ActivitiesService } from './activities.service.js';
 import { ActivityType, ActivityTypeSchema } from './activity-type.schema.js';
+import { ActivityOutboxStore } from './activity-outbox.store.js';
 import { ActivityTypesController } from './activity-types.controller.js';
 import { ActivityTypesService } from './activity-types.service.js';
 import { Activity, ActivitySchema } from './activity.schema.js';
 import { LOCATION_CIPHER } from './activity.tokens.js';
+import { InternalActivitiesController } from './internal-activities.controller.js';
+import { VerificationConsumer } from './verification-consumer.js';
 
 @Module({
   imports: [
@@ -20,12 +26,29 @@ import { LOCATION_CIPHER } from './activity.tokens.js';
     StorageModule,
     ImageModule,
   ],
-  controllers: [ActivityTypesController, ActivitiesController],
+  controllers: [ActivityTypesController, ActivitiesController, InternalActivitiesController],
   providers: [
     ActivitiesService,
     ActivityTypesService,
     // One place turns the configured key (hex or base64) into the cipher (NFR-004).
     { provide: LOCATION_CIPHER, useFactory: () => createLocationCipher(process.env.LOCATION_ENCRYPTION_KEY) },
+    // Service key for /internal/** (plan section 7); invalid or missing-in-production fails the boot.
+    { provide: INTERNAL_SERVICE_KEY, useFactory: () => resolveInternalServiceKey(process.env) },
+    ServiceKeyGuard,
+    ActivityOutboxStore,
+    {
+      provide: OutboxRelayLifecycle,
+      useFactory: (store: ActivityOutboxStore, bus: EventBus) => {
+        const cfg = parseOutboxConfig(process.env);
+        return new OutboxRelayLifecycle(new OutboxRelay(store, bus, { pollMs: cfg.pollMs, batchSize: cfg.batchSize }));
+      },
+      inject: [ActivityOutboxStore, EventBus],
+    },
+    {
+      provide: VerificationConsumer,
+      useFactory: (activities: ActivitiesService, bus: EventBus) => new VerificationConsumer(activities, bus),
+      inject: [ActivitiesService, EventBus],
+    },
   ],
   exports: [ActivitiesService, ActivityTypesService],
 })

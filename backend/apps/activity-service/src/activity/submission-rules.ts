@@ -1,7 +1,8 @@
+import { RULES_VERSION } from '../../../../libs/contracts/index.js';
 import { EMIRATES, PHOTO_KINDS } from './activity.schema.js';
 
-/** Version of the deterministic rule set; recorded with every decision (FR-018, FR-054). */
-export const RULES_VERSION = 'rules-3'; // rules-3: optional quantity + unit allowlist for OTHER; rules-2: manual emirate only (FR-020 deferred)
+/** Version of the deterministic rule set; recorded with every decision (FR-018, FR-054). Defined in libs/contracts. */
+export { RULES_VERSION };
 
 export type FieldErrorCode =
   | 'activityType.required'

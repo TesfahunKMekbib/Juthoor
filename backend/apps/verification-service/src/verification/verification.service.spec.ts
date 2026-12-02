@@ -26,27 +26,37 @@ type Doc = Record<string, unknown> & { _id: Types.ObjectId; status: string };
 /** Just enough of a Mongoose model for ActivitiesService: conditional findOneAndUpdate, findOne, find. */
 class FakeActivityModel {
   readonly docs = new Map<string, Doc>();
+  /** Events written to the embedded outbox by the winning update. */
+  readonly outbox: { name: string; payload: unknown }[] = [];
   private lean<T>(v: T) {
     return { lean: () => Promise.resolve(v), sort: () => this.lean(v), limit: () => this.lean(v) };
   }
-  findOne(filter: { _id: Types.ObjectId }) {
-    return this.lean(this.docs.get(String(filter._id)) ?? null);
+  findOne(filter: { _id: Types.ObjectId; status?: { $in: string[] } }) {
+    const d = this.docs.get(String(filter._id)) ?? null;
+    // A copy, like a real lean() read: later writes must not change what an earlier read returned.
+    return this.lean(d && (!filter.status || filter.status.$in.includes(d.status)) ? { ...d } : null);
   }
   find(filter: { status: string }) {
     return this.lean([...this.docs.values()].filter((d) => d.status === filter.status));
   }
   findOneAndUpdate(
-    filter: { _id: Types.ObjectId; status: string; resultReasonCode?: { $ne: string } },
-    update: { $set: Record<string, unknown>; $push: { statusHistory: unknown } },
+    filter: { _id: Types.ObjectId; status: string; resultReasonCode?: { $nin: string[] } },
+    update: {
+      $set: Record<string, unknown>;
+      $push: { statusHistory: unknown; outbox?: { $each: { type: string; payload: unknown }[] } };
+    },
   ) {
     const d = this.docs.get(String(filter._id));
     const matches =
       d &&
       d.status === filter.status &&
-      (!filter.resultReasonCode || d.resultReasonCode !== filter.resultReasonCode.$ne);
+      (!filter.resultReasonCode || !filter.resultReasonCode.$nin.includes(d.resultReasonCode as string));
     if (!d || !matches) return this.lean(null);
     Object.assign(d, update.$set);
     (d.statusHistory as unknown[]).push(update.$push.statusHistory);
+    for (const e of update.$push.outbox?.$each ?? []) {
+      this.outbox.push({ name: e.type, payload: { activityId: String(filter._id), payload: e.payload } });
+    }
     return this.lean({ ...d });
   }
 }
@@ -159,19 +169,14 @@ function setup(opts: { agent?: { assess: (i: unknown) => Promise<AgentAssessment
   const now = () => new Date(clock.t);
   const model = new SwitchModel(opts.model ?? new MockMultimodalModel({ mode: 'fixed', score: 0.95 }));
   const events = new InMemoryEventBus();
-  const published: { name: string; payload: unknown }[] = [];
-  const realPublish = events.publish.bind(events);
-  jest.spyOn(events, 'publish').mockImplementation((envelope) => {
-    published.push({ name: envelope.type, payload: envelope });
-    return realPublish(envelope);
-  });
   const photos = new InMemoryPhotoStorage();
   const activityModel = new FakeActivityModel();
+  // The winning decide writes its events to the embedded outbox (relay not under test here).
+  const published = activityModel.outbox;
   const activities = new ActivitiesService(
     activityModel as never,
     { findById: () => Promise.resolve(type), findByIds: () => Promise.resolve([type]) } as never,
     photos,
-    events,
     {} as never,
     cipher,
   );

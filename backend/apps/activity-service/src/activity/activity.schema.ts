@@ -1,5 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { type HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
+import {
+  addOutboxIndex,
+  OutboxEntryRecord,
+  OutboxEntryRecordSchema,
+} from '../../../../libs/messaging/outbox-entry.schema.js';
 
 /** Lifecycle states from ADR-0005 (FR-010, FR-015, FR-026, FR-027, FR-028). `draft` is unused this phase. */
 export const ACTIVITY_STATUSES = [
@@ -86,6 +91,8 @@ export class Activity {
   @Prop({ type: String, required: true }) submitKey!: string; // stops double submission
   @Prop({ type: [SchemaFactory.createForClass(StatusChange)], default: [] }) statusHistory!: StatusChange[];
   @Prop({ type: Date, required: true }) submittedAt!: Date;
+  /** Events to publish, written in the same single-document update as the state change (ADR-0013, FR-015, FR-028). */
+  @Prop({ type: [OutboxEntryRecordSchema], default: [] }) outbox!: OutboxEntryRecord[];
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -99,3 +106,5 @@ ActivitySchema.index({ userId: 1, submittedAt: -1 });
 ActivitySchema.index({ userId: 1, submitKey: 1 }, { unique: true });
 // Used by the checker to find work
 ActivitySchema.index({ status: 1, submittedAt: 1 });
+// The outbox relay polls unpublished entries only (partial index)
+addOutboxIndex(ActivitySchema);

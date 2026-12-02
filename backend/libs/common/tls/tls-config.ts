@@ -17,7 +17,12 @@ export const TLS_ENV = {
 } as const;
 const FILE_VARS = [TLS_ENV.ca, TLS_ENV.cert, TLS_ENV.key] as const;
 
-export type TlsErrorCode = 'tls.partialConfig' | 'tls.fileUnreadable' | 'tls.fileInvalid' | 'tls.requiredInProduction' | 'tls.invalidRequiredFlag';
+export type TlsErrorCode =
+  | 'tls.partialConfig'
+  | 'tls.fileUnreadable'
+  | 'tls.fileInvalid'
+  | 'tls.requiredInProduction'
+  | 'tls.invalidRequiredFlag';
 
 export class TlsConfigError extends Error {
   constructor(
@@ -92,7 +97,14 @@ export function clientAgentOptions(m: Pick<TlsMaterial, 'ca'>): AgentOptions {
 
 /** `tls.connect` options (non-HTTP clients). */
 export function clientTlsConnectOptions(m: Pick<TlsMaterial, 'ca'>, host: string, port: number): ConnectionOptions {
-  return { host, port, ...(isIP(host) === 0 ? { servername: host } : {}), ca: m.ca, minVersion: TLS_MIN_VERSION, rejectUnauthorized: true };
+  return {
+    host,
+    port,
+    ...(isIP(host) === 0 ? { servername: host } : {}),
+    ca: m.ca,
+    minVersion: TLS_MIN_VERSION,
+    rejectUnauthorized: true,
+  };
 }
 
 /**
