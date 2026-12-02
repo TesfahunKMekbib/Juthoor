@@ -18,6 +18,7 @@
     "format:check": "prettier --check \"**/*.ts\"",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --passWithNoTests --testPathIgnorePatterns \"/node_modules/\" \"/dist/\" \"\\.e2e-spec\\.ts$\"",
     "test:cov": "node --experimental-vm-modules node_modules/jest/bin/jest.js --passWithNoTests --coverage --testPathIgnorePatterns \"/node_modules/\" \"/dist/\" \"\\.e2e-spec\\.ts$\"",
+    "test:int": "JUTHOOR_INT=1 node --experimental-vm-modules node_modules/jest/bin/jest.js --testMatch \"**/*.int-spec.ts\" --runInBand",
     "test:e2e": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.e2e.config.cjs --runInBand",
     "verify": "npm run typecheck && npm run lint && npm run test:cov"
   },
