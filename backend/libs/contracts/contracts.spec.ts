@@ -180,6 +180,12 @@ describe('payload identifiers (hardening)', () => {
     expect(withPayload({ userId: 'a1b2c3d4e5f6a1b2c3d4e5f6' }).ok).toBe(true);
   });
 
+  it('accepts a null amount (the "other" category has none) but not a missing or malformed one (FR-043-045)', () => {
+    expect(withPayload({ amount: null }).ok).toBe(true);
+    expect(withPayload({ amount: undefined }).ok).toBe(false);
+    expect(withPayload({ amount: 5 }).ok).toBe(false);
+  });
+
   it('limits codes, categories and units to short identifiers, and accepts the seeded ones', () => {
     for (const ok of ['TREE_PLANTING', 'planting', 'kg', 'kWh', 'liters', 'verification.evidenceUnrelated']) {
       expect(withPayload({ activityTypeCode: ok, category: ok, amount: { value: 1, unit: ok } }).ok).toBe(true);

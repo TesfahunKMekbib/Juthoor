@@ -51,7 +51,7 @@ export function createEnvelope<K extends EventType>(
   };
 }
 
-type FieldKind = 'userId' | 'code' | 'nullableCode' | 'iso' | 'int' | 'status' | 'amount';
+type FieldKind = 'userId' | 'code' | 'nullableCode' | 'iso' | 'int' | 'status' | 'amount' | 'nullableAmount';
 
 /** Exact allow-list per type: an unknown key (e.g. emirate, description) is rejected (NFR-004, NFR-007). */
 const PAYLOAD_FIELDS: Record<EventType, Record<string, FieldKind>> = {
@@ -63,7 +63,7 @@ const PAYLOAD_FIELDS: Record<EventType, Record<string, FieldKind>> = {
     userId: 'userId',
     activityTypeCode: 'code',
     category: 'code',
-    amount: 'amount',
+    amount: 'nullableAmount',
     doneAt: 'iso',
   },
 };
@@ -90,6 +90,8 @@ function fieldOk(kind: FieldKind, v: unknown): boolean {
       return Number.isInteger(v);
     case 'status':
       return (DECISION_STATUSES as readonly unknown[]).includes(v);
+    case 'nullableAmount':
+      return v === null || fieldOk('amount', v);
     case 'amount':
       return (
         isRecord(v) &&

@@ -46,7 +46,8 @@ export interface ActivityAcceptedPayload {
   userId: string;
   activityTypeCode: string;
   category: string;
-  amount: { value: number; unit: string };
+  /** null for the "other" category, which has no amount (FR-043-045). */
+  amount: { value: number; unit: string } | null;
   doneAt: string;
 }
 
