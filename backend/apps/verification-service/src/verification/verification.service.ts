@@ -20,6 +20,11 @@ export interface VerificationServiceDeps {
   retry: RetryConfig;
   leaseMs: number;
   batchSize: number;
+  /**
+   * False while the internal API cannot be called yet (the transitional process has not started listening). Nothing is
+   * claimed meanwhile, so no attempt is spent and no VerificationDeferred is written for a startup race. Default: ready.
+   */
+  isReady?: () => boolean;
   /** Injected clock for deterministic tests. */
   now?: () => Date;
 }
@@ -61,20 +66,23 @@ export class VerificationService {
     await this.deps.store.enqueue(activityId, this.now());
   }
 
-  /** ActivitySubmitted handler: idempotent enqueue (FR-015, FR-028), then an immediate attempt. */
+  /** ActivitySubmitted handler: idempotent enqueue (FR-015, FR-028), then an immediate attempt once ready. */
   async onSubmitted(activityId: string): Promise<void> {
     await this.deps.store.enqueue(activityId, this.now());
+    if (this.deps.isReady && !this.deps.isReady()) return; // the sweeper picks the queued job up
     const job = await this.deps.store.claimOne(activityId, this.now(), this.deps.leaseMs);
     if (job) await this.runJob(job);
   }
 
   /**
    * One sweep: process due jobs (each claimed with a lease, so several instances can sweep at once, NFR-027).
-   * Jobs are created only by ActivitySubmitted events; a lost event is covered by the activity outbox. Overlapping
-   * sweeps in one process are skipped.
+   * Jobs are created only by ActivitySubmitted events. Delivery is guaranteed by the activity outbox (the relay
+   * republishes until every subscriber has handled the event) plus the boot backfill for activities that predate it,
+   * so there is no scan of the activity collection here. Overlapping sweeps in one process are skipped.
    */
   async sweep(): Promise<number> {
     if (this.sweeping) return 0;
+    if (this.deps.isReady && !this.deps.isReady()) return 0;
     this.sweeping = true;
     let processed = 0;
     try {
@@ -94,12 +102,19 @@ export class VerificationService {
 
   /** Runs one claimed job to done, retry or exhausted. */
   async runJob(job: JobRecord): Promise<void> {
+    let result: JobOutcome | null;
     try {
-      const result = await this.assessAndDecide(job);
-      this.noteLease(job, await this.deps.store.done(job, result));
+      result = await this.assessAndDecide(job);
     } catch (err) {
       if (err instanceof AuditPendingError) await this.retryAudit(job, err.result);
-      else await this.failTechnically(job, err);
+      else await this.failTechnically(job, err, true);
+      return;
+    }
+    try {
+      this.noteLease(job, await this.deps.store.done(job, result));
+    } catch (err) {
+      // The decision (if any) is already stored with its event: retry the closing write, but never defer (no event).
+      await this.failTechnically(job, err, false);
     }
   }
 
@@ -208,18 +223,20 @@ export class VerificationService {
   }
 
   /** Technical failure: pending + backoff, or exhausted after VERIFY_MAX_ATTEMPTS (Q-E4). */
-  private async failTechnically(job: JobRecord, err: unknown): Promise<void> {
+  private async failTechnically(job: JobRecord, err: unknown, emitDeferred: boolean): Promise<void> {
     const code = technicalCode(err);
     const decision = retryPolicy(job.attempts, this.deps.retry, this.now());
     this.logger.warn(`Verification attempt ${job.attempts} failed (activityId=${job.activityId}, code=${code})`);
     // The deferral is an outbox event written with the job state; activity-service moves to pending on delivery (FR-028).
-    const event = createEnvelope(
-      'VerificationDeferred',
-      job.activityId,
-      PRODUCER,
-      { reasonCode: decision.reasonCode, attempt: job.attempts },
-      { now: this.now(), eventIdSuffix: job.attempts },
-    );
+    const event = emitDeferred
+      ? createEnvelope(
+          'VerificationDeferred',
+          job.activityId,
+          PRODUCER,
+          { reasonCode: decision.reasonCode, attempt: job.attempts },
+          { now: this.now(), eventIdSuffix: job.attempts },
+        )
+      : undefined;
     const held =
       decision.action === 'retry'
         ? await this.deps.store.retryAt(job, decision.nextAttemptAt, code, undefined, event)

@@ -47,6 +47,8 @@ export type DecidedStatus = 'accepted' | 'returned_for_correction' | 'rejected';
 /** Set by verification-service when retries are used up; the activity must never go back to "retrying" (FR-028, Q-E4). */
 const FAILED_PERMANENTLY = 'processing.failedPermanently';
 
+/** Re-reads of the status when a compare-and-set loses to a concurrent move between the two waiting states. */
+const DECIDE_MAX_READS = 3;
 const MB = 1024 * 1024;
 const MAX_PHOTO_DIMENSION = 2560;
 
@@ -219,65 +221,80 @@ export class ActivitiesService {
 
   /**
    * Moves an activity to a final status from submitted or pending_technical_processing. The update is
-   * conditional on the status read just before, so with several consumers or duplicate deliveries only the
-   * winning write returns a record; losers and late deliveries get null and change nothing (FR-015, FR-028).
-   * The events are pushed to the embedded outbox in the same update (ActivityDecided; ActivityAccepted only for
-   * accepted, FR-032, FR-046), so they are published once the winning write has happened. Reason codes are
-   * stored on the status history (plan section 4).
+   * conditional on the status just read, so with several consumers or duplicate deliveries only the winning write
+   * returns a record; a duplicate or late delivery finds the activity no longer waiting and returns null
+   * (FR-015, FR-028). If a concurrent `markPending` changed the status between read and write, the status is read
+   * again (bounded) instead of mistaking it for a duplicate. The events are pushed to the embedded outbox in the same
+   * update (ActivityDecided; ActivityAccepted only for accepted, FR-032, FR-046). The type lookup for the accepted
+   * event runs BEFORE the write and its failure propagates: nothing is committed, so a redelivery retries and an
+   * accepted activity never exists without its credit event. Reason codes are stored on the status history.
    */
   async decide(activityId: Types.ObjectId, to: DecidedStatus, reasonCode: string | null) {
-    const current = await this.activities
-      .findOne({ _id: activityId, status: { $in: [...WAITING_STATUSES] } })
-      .lean<ActivityRecord>();
-    if (!current) return null;
-    const now = new Date();
+    const waiting = { _id: activityId, status: { $in: [...WAITING_STATUSES] } };
+    let events: EventEnvelope[] | undefined;
+    for (let attempt = 0; attempt < DECIDE_MAX_READS; attempt++) {
+      const current = await this.activities.findOne(waiting).lean<ActivityRecord>();
+      if (!current) return null; // already decided (duplicate or late delivery), or unknown
+      const now = new Date();
+      events ??= await this.decisionEvents(current, to, reasonCode, now);
+      const from = current.status;
+      const record = await this.activities
+        .findOneAndUpdate(
+          { _id: activityId, status: from },
+          {
+            $set: { status: to, resultReasonCode: reasonCode },
+            $push: {
+              statusHistory: { from, to, reasonCode, at: now },
+              outbox: { $each: events.map((e) => toOutboxRecord(e)) },
+            },
+          },
+          { returnDocument: 'after' },
+        )
+        .lean<ActivityRecord>();
+      if (record) return record;
+      // No match: either another consumer decided it (next read returns null) or the status moved between the two
+      // waiting states (markPending); read again.
+    }
+    throw new Error('decide could not settle (concurrent updates)');
+  }
+
+  private async decisionEvents(
+    current: ActivityRecord,
+    to: DecidedStatus,
+    reasonCode: string | null,
+    now: Date,
+  ): Promise<EventEnvelope[]> {
     const id = String(current._id);
+    const userId = String(current.userId);
     const events: EventEnvelope[] = [
       createEnvelope(
         'ActivityDecided',
         id,
         PRODUCER,
-        { userId: String(current.userId), status: to, reasonCode, decidedAt: now.toISOString() },
+        { userId, status: to, reasonCode, decidedAt: now.toISOString() },
         { now },
       ),
     ];
     if (to === 'accepted') {
-      const type = await this.types.findById(String(current.activityTypeId)).catch(() => undefined);
-      if (type) {
-        // Impact consumers must skip category "other": it has no calculation method (FR-043-045).
-        events.push(
-          createEnvelope(
-            'ActivityAccepted',
-            id,
-            PRODUCER,
-            {
-              userId: String(current.userId),
-              activityTypeCode: type.code,
-              category: type.category,
-              amount: current.amount ? { value: current.amount.value, unit: current.amount.unit } : null,
-              doneAt: current.doneAt.toISOString(),
-            },
-            { now },
-          ),
-        );
-      } else {
-        this.logger.error(`ActivityAccepted not published: type missing (activityId=${id})`);
-      }
-    }
-    const from = current.status;
-    return this.activities
-      .findOneAndUpdate(
-        { _id: activityId, status: from },
-        {
-          $set: { status: to, resultReasonCode: reasonCode },
-          $push: {
-            statusHistory: { from, to, reasonCode, at: now },
-            outbox: { $each: events.map((e) => toOutboxRecord(e)) },
+      const type = await this.types.findById(String(current.activityTypeId));
+      // Impact consumers must skip category "other": it has no calculation method (FR-043-045).
+      events.push(
+        createEnvelope(
+          'ActivityAccepted',
+          id,
+          PRODUCER,
+          {
+            userId,
+            activityTypeCode: type.code,
+            category: type.category,
+            amount: current.amount ? { value: current.amount.value, unit: current.amount.unit } : null,
+            doneAt: current.doneAt.toISOString(),
           },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean<ActivityRecord>();
+          { now },
+        ),
+      );
+    }
+    return events;
   }
 
   /**
@@ -349,6 +366,48 @@ export class ActivitiesService {
         neededKinds: [...type.photoRules.neededKinds],
       },
     };
+  }
+
+  /**
+   * Upgrade path (idempotent, safe to run at every boot): a waiting activity created before the outbox existed has no
+   * outbox entry, so no ActivitySubmitted would ever reach verification (the old `findWaiting` sweep is gone). Give
+   * each such activity its ActivitySubmitted entry. The update is conditional on the outbox still being empty. If a
+   * verification job already exists, the republished event is a no-op there (unique job per activity), so the job
+   * collection, owned by verification-service, is never read. Returns how many entries were added.
+   */
+  async backfillSubmittedEvents(limit = 500): Promise<number> {
+    const noOutbox = { $or: [{ outbox: { $exists: false } }, { outbox: { $size: 0 } }] };
+    const old = await this.activities
+      .find({ status: { $in: [...WAITING_STATUSES] }, ...noOutbox })
+      .limit(limit)
+      .lean<ActivityRecord[]>();
+    let added = 0;
+    for (const a of old) {
+      const type = await this.types.findById(String(a.activityTypeId)).catch(() => undefined);
+      if (!type) {
+        this.logger.error(`Backfill skipped: type missing (activityId=${String(a._id)})`);
+        continue;
+      }
+      const event = createEnvelope(
+        'ActivitySubmitted',
+        String(a._id),
+        PRODUCER,
+        {
+          userId: String(a.userId),
+          activityTypeCode: type.code,
+          category: type.category,
+          submittedAt: a.submittedAt.toISOString(),
+        },
+        { now: a.submittedAt },
+      );
+      const res = await this.activities.updateOne(
+        { _id: a._id, ...noOutbox },
+        { $push: { outbox: toOutboxRecord(event) } },
+        { timestamps: false },
+      );
+      added += res.modifiedCount;
+    }
+    return added;
   }
 
   /** One photo of an activity for verification-service; no owner check, the service key is the credential. */

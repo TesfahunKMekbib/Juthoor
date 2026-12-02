@@ -15,6 +15,7 @@ import { ActivityTypesService } from './activity-types.service.js';
 import { Activity, ActivitySchema } from './activity.schema.js';
 import { LOCATION_CIPHER } from './activity.tokens.js';
 import { InternalActivitiesController } from './internal-activities.controller.js';
+import { OutboxBackfill } from './outbox-backfill.js';
 import { VerificationConsumer } from './verification-consumer.js';
 
 @Module({
@@ -40,9 +41,21 @@ import { VerificationConsumer } from './verification-consumer.js';
       provide: OutboxRelayLifecycle,
       useFactory: (store: ActivityOutboxStore, bus: EventBus) => {
         const cfg = parseOutboxConfig(process.env);
-        return new OutboxRelayLifecycle(new OutboxRelay(store, bus, { pollMs: cfg.pollMs, batchSize: cfg.batchSize }));
+        return new OutboxRelayLifecycle(
+          new OutboxRelay(store, bus, {
+            pollMs: cfg.pollMs,
+            batchSize: cfg.batchSize,
+            maxAttempts: cfg.maxAttempts,
+            retentionMs: cfg.retentionMs,
+          }),
+        );
       },
       inject: [ActivityOutboxStore, EventBus],
+    },
+    {
+      provide: OutboxBackfill,
+      useFactory: (activities: ActivitiesService) => new OutboxBackfill(activities),
+      inject: [ActivitiesService],
     },
     {
       provide: VerificationConsumer,

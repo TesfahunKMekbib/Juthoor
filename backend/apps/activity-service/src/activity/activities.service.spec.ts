@@ -438,9 +438,36 @@ describe('ActivitiesService', () => {
       model.findOne.mockReturnValueOnce(chain(null));
       expect(await svc.decide(new Types.ObjectId(), 'rejected', 'verification.evidenceUnrelated')).toBeNull();
       expect(model.findOneAndUpdate).not.toHaveBeenCalled();
-      model.findOne.mockReturnValueOnce(chain(waiting()));
-      model.findOneAndUpdate.mockReturnValueOnce(chain(null)); // another consumer won between read and write
+      // another consumer won between read and write: the re-read finds it decided
+      model.findOne.mockReturnValueOnce(chain(waiting())).mockReturnValueOnce(chain(null));
+      model.findOneAndUpdate.mockReturnValueOnce(chain(null));
       expect(await svc.decide(new Types.ObjectId(), 'rejected', 'verification.evidenceUnrelated')).toBeNull();
+    });
+
+    it('re-reads and still decides when a concurrent markPending moved submitted -> pending (no lost decision)', async () => {
+      const { model, svc } = setup();
+      const id = new Types.ObjectId();
+      model.findOne
+        .mockReturnValueOnce(chain(waiting({ status: 'submitted' })))
+        .mockReturnValueOnce(chain(waiting({ status: 'pending_technical_processing' })));
+      model.findOneAndUpdate.mockReturnValueOnce(chain(null)).mockReturnValueOnce(chain(decided()));
+      expect(await svc.decide(id, 'accepted', null)).not.toBeNull();
+      expect(model.findOneAndUpdate.mock.calls[0][0]).toEqual({ _id: id, status: 'submitted' });
+      expect(model.findOneAndUpdate.mock.calls[1][0]).toEqual({ _id: id, status: 'pending_technical_processing' });
+      expect(model.findOneAndUpdate.mock.calls[1][1].$push.statusHistory).toMatchObject({
+        from: 'pending_technical_processing',
+        to: 'accepted',
+      });
+    });
+
+    it('gives up with an error (so the delivery is retried) if the status keeps moving', async () => {
+      const { model, svc } = setup();
+      model.findOne.mockReturnValue(chain(waiting()));
+      model.findOneAndUpdate.mockReturnValue(chain(null));
+      await expect(svc.decide(new Types.ObjectId(), 'rejected', 'verification.lowRelevance')).rejects.toThrow(
+        /could not settle/,
+      );
+      expect(model.findOneAndUpdate).toHaveBeenCalledTimes(3);
     });
 
     it('writes ActivityDecided but not ActivityAccepted for a non-accepted outcome (FR-046)', async () => {
@@ -463,13 +490,54 @@ describe('ActivitiesService', () => {
       expect(accepted.payload).toMatchObject({ category: 'other', amount: null });
     });
 
-    it('skips ActivityAccepted, logging only the id, when the type is gone', async () => {
+    it('writes nothing when the type is gone: no accepted activity without its ActivityAccepted (FR-046)', async () => {
       const { model, svc, types } = setup();
-      types.findById.mockRejectedValue(new Error('gone'));
+      types.findById.mockRejectedValue(new NotFoundException());
       model.findOne.mockReturnValueOnce(chain(waiting()));
-      model.findOneAndUpdate.mockReturnValue(chain(decided()));
+      await expect(svc.decide(new Types.ObjectId(), 'accepted', null)).rejects.toBeInstanceOf(NotFoundException);
+      expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('builds the events once even if the compare-and-set has to be retried', async () => {
+      const { model, svc, types } = setup();
+      model.findOne.mockReturnValue(chain(waiting()));
+      model.findOneAndUpdate.mockReturnValueOnce(chain(null)).mockReturnValueOnce(chain(decided()));
       await svc.decide(new Types.ObjectId(), 'accepted', null);
-      expect(outboxOf(model).map((e) => e.type)).toEqual(['ActivityDecided']);
+      expect(types.findById).toHaveBeenCalledTimes(1);
+      const first = model.findOneAndUpdate.mock.calls[0][1].$push.outbox.$each;
+      expect(model.findOneAndUpdate.mock.calls[1][1].$push.outbox.$each).toEqual(first);
+    });
+
+    describe('backfillSubmittedEvents (upgrade path)', () => {
+      it('gives a waiting activity without an outbox its ActivitySubmitted entry, once', async () => {
+        const { model, svc } = setup();
+        const old = waiting({ outbox: undefined });
+        const find = chain([old]);
+        model.find.mockReturnValue(find);
+        const updateOne = mockFn().mockResolvedValue({ modifiedCount: 1 });
+        (model as unknown as { updateOne: unknown }).updateOne = updateOne;
+        expect(await svc.backfillSubmittedEvents()).toBe(1);
+        expect(model.find.mock.calls[0][0].status).toEqual({ $in: ['submitted', 'pending_technical_processing'] });
+        const [filter, update] = updateOne.mock.calls[0]!;
+        expect(filter.$or).toEqual([{ outbox: { $exists: false } }, { outbox: { $size: 0 } }]); // conditional: idempotent
+        expect(update.$push.outbox).toMatchObject({
+          eventId: `ActivitySubmitted:${String(old._id)}`,
+          type: 'ActivitySubmitted',
+          payload: { activityTypeCode: 'tree', category: 'planting' },
+          publishedAt: null,
+        });
+        expect(JSON.stringify(update)).not.toMatch(/Planted|Dubai/);
+      });
+
+      it('skips (and counts nothing for) an activity whose type is gone or that got an entry meanwhile', async () => {
+        const { model, svc, types } = setup();
+        const updateOne = mockFn().mockResolvedValue({ modifiedCount: 0 });
+        (model as unknown as { updateOne: unknown }).updateOne = updateOne;
+        model.find.mockReturnValue(chain([waiting(), waiting()]));
+        types.findById.mockRejectedValueOnce(new Error('gone'));
+        expect(await svc.backfillSubmittedEvents()).toBe(0);
+        expect(updateOne).toHaveBeenCalledTimes(1); // the second lost the conditional update
+      });
     });
 
     it('markPending moves submitted once, then only updates the reason code (FR-028)', async () => {

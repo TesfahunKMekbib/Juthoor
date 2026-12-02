@@ -4,6 +4,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import mongoose, { type Connection, Types } from 'mongoose';
+import { pendingFilter } from '../libs/messaging/index.js';
 import {
   boot,
   DB_NAME,
@@ -51,6 +52,15 @@ const submit = async () => {
   return r.body.id as string;
 };
 const doc = (id: string) => conn.collection('activities').findOne({ _id: new Types.ObjectId(id) });
+/** Waits until every outbox entry of the activity is published: the relay is idle, so state assertions are final. */
+const drained = (id: string) =>
+  waitFor(
+    async () => {
+      const entries = ((await doc(id))?.outbox ?? []) as { publishedAt: Date | null }[];
+      return entries.length > 0 && entries.every((e) => e.publishedAt);
+    },
+    (done) => done,
+  );
 const status = async (id: string) => (await getJson(base, `/activities/${id}`)).body as Json;
 const internal = (path: string, key: string | null = SERVICE_KEY) =>
   fetch(`${base}internal/v1/activities/${path}`, { headers: key ? { 'x-juthoor-service-key': key } : {} });
@@ -136,10 +146,7 @@ describe('activity outbox (FR-015, FR-028)', () => {
   });
 
   it('uses the partial index for the relay poll', async () => {
-    const plan = await conn
-      .collection('activities')
-      .find({ 'outbox.publishedAt': { $type: 'null' }, outbox: { $elemMatch: { publishedAt: null } } })
-      .explain();
+    const plan = await conn.collection('activities').find(pendingFilter(new Date())).explain();
     expect(JSON.stringify(plan.queryPlanner.winningPlan)).toContain('IXSCAN');
   });
 });
@@ -158,7 +165,7 @@ describe('verification consumers: duplicates and any order (plan step 5, FR-026-
       async () => (await doc(id))!.outbox.filter((e: Json) => e.type === 'ActivityAccepted').length,
       (n) => n >= 1,
     );
-    await new Promise((r) => setTimeout(r, 200));
+    await drained(id);
     const a = await doc(id);
     expect(a!.status).toBe('accepted');
     expect(a!.statusHistory.map((h: Json) => h.to)).toEqual(['submitted', 'accepted']);
@@ -181,7 +188,7 @@ describe('verification consumers: duplicates and any order (plan step 5, FR-026-
       (a) => a.status === 'rejected',
     );
     await deferred(id, 1, 'processing.retrying');
-    await new Promise((r) => setTimeout(r, 150));
+    await drained(id);
     expect(await status(id)).toMatchObject({ status: 'rejected', resultReasonCode: 'verification.lowRelevance' });
   });
 
@@ -211,11 +218,62 @@ describe('verification consumers: duplicates and any order (plan step 5, FR-026-
       () => status(id2),
       (a) => a.resultReasonCode === 'processing.failedPermanently',
     );
-    await new Promise((r) => setTimeout(r, 150));
+    await drained(id2);
     expect(await status(id2)).toMatchObject({
       status: 'pending_technical_processing',
       resultReasonCode: 'processing.failedPermanently',
     });
+  });
+});
+
+describe('delivery guarantees (review fixes)', () => {
+  it('Deferred and Decided published back to back, without awaiting, still end accepted with one ActivityAccepted', async () => {
+    const ids = await Promise.all(Array.from({ length: 8 }, () => submit()));
+    await Promise.all(ids.flatMap((id) => [deferred(id, 1, 'processing.retrying'), decided(id, 'accepted', null)]));
+    for (const id of ids) {
+      await waitFor(
+        () => status(id),
+        (a) => a.status === 'accepted',
+      );
+      await drained(id);
+      const a = await doc(id);
+      expect(a!.outbox.filter((e: Json) => e.type === 'ActivityAccepted')).toHaveLength(1);
+      expect(a!.outbox.filter((e: Json) => e.type === 'ActivityDecided')).toHaveLength(1);
+      expect(a!.statusHistory.at(-1)).toMatchObject({ to: 'accepted' });
+    }
+  });
+
+  it('a subscriber failure keeps the entry unsent and the relay redelivers it (no lost event)', async () => {
+    const { EventBus } = await import('../libs/messaging/index.js');
+    const seen: string[] = [];
+    let failures = 1;
+    const off = app.get(EventBus).subscribe('ActivitySubmitted', (e) => {
+      seen.push(e.activityId);
+      if (failures-- > 0) throw new Error('consumer down');
+    });
+    try {
+      const id = await submit();
+      await drained(id);
+      expect(seen.filter((x) => x === id).length).toBeGreaterThanOrEqual(2); // first delivery failed, then retried
+      expect(((await doc(id))!.outbox[0] as Json).attempts).toBeGreaterThanOrEqual(1);
+    } finally {
+      off();
+    }
+  });
+
+  it('the boot backfill gives a waiting activity from before the outbox its ActivitySubmitted entry, once', async () => {
+    const { ActivitiesService } = await import('../apps/activity-service/src/activity/activities.service.js');
+    const id = await submit();
+    await drained(id);
+    await conn.collection('activities').updateOne({ _id: new Types.ObjectId(id) }, { $unset: { outbox: '' } });
+    const svc = app.get(ActivitiesService);
+    expect(await svc.backfillSubmittedEvents()).toBeGreaterThanOrEqual(1);
+    const a = await doc(id);
+    expect(a!.outbox).toHaveLength(1);
+    expect(a!.outbox[0]).toMatchObject({ eventId: `ActivitySubmitted:${id}`, version: 1, publishedAt: null });
+    await drained(id); // the relay publishes it
+    expect(await svc.backfillSubmittedEvents()).toBe(0); // idempotent
+    expect((await doc(id))!.outbox).toHaveLength(1);
   });
 });
 

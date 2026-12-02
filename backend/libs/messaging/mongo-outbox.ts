@@ -13,10 +13,13 @@ export function toOutboxRecord(envelope: EventEnvelope): OutboxEntryRecord {
   return {
     eventId: envelope.eventId,
     type: envelope.type,
+    version: envelope.version,
     producer: envelope.producer,
     occurredAt: envelope.occurredAt,
     payload: envelope.payload,
     createdAt: new Date(envelope.occurredAt),
+    attempts: 0,
+    failedAt: null,
     publishedAt: null,
     lockedUntil: null,
   };
@@ -27,7 +30,7 @@ export function toEnvelope(activityId: string, r: OutboxEntryRecord): EventEnvel
   return {
     eventId: r.eventId,
     type: r.type,
-    version: 1,
+    version: r.version ?? 1,
     occurredAt: r.occurredAt,
     activityId,
     producer: r.producer,
@@ -37,7 +40,15 @@ export function toEnvelope(activityId: string, r: OutboxEntryRecord): EventEnvel
 
 /** An entry the relay may take now: not published and not leased by another relay. Pure. */
 export function isDue(r: OutboxEntryRecord, now: Date): boolean {
-  return r.publishedAt == null && !(r.lockedUntil && r.lockedUntil.getTime() >= now.getTime());
+  return r.publishedAt == null && r.failedAt == null && !(r.lockedUntil && r.lockedUntil.getTime() >= now.getTime());
+}
+
+/** The exact query `findPending` runs (shared with tests): unpublished, not parked, not leased by another relay. */
+export function pendingFilter(now: Date): Record<string, unknown> {
+  return {
+    'outbox.publishedAt': { $type: 'null' },
+    outbox: { $elemMatch: { publishedAt: null, failedAt: null, lockedUntil: { $not: { $gte: now } } } },
+  };
 }
 
 export interface MongoOutboxOptions {
@@ -71,13 +82,10 @@ export class MongoOutboxStore implements OutboxStore {
       const free = { $not: { $gte: now } };
       const doc = await this.model
         .findOneAndUpdate(
-          {
-            'outbox.publishedAt': { $type: 'null' },
-            outbox: { $elemMatch: { publishedAt: null, lockedUntil: free } },
-          } as QueryFilter<OutboxOwner>,
+          pendingFilter(now) as QueryFilter<OutboxOwner>,
           { $set: { 'outbox.$[e].lockedUntil': new Date(now.getTime() + this.options.lockMs) } },
           {
-            arrayFilters: [{ 'e.publishedAt': null, 'e.lockedUntil': free }],
+            arrayFilters: [{ 'e.publishedAt': null, 'e.failedAt': null, 'e.lockedUntil': free }],
             returnDocument: 'before',
             sort: { _id: 1 },
             timestamps: false,
@@ -100,5 +108,37 @@ export class MongoOutboxStore implements OutboxStore {
       { $set: { 'outbox.$[e].publishedAt': at, 'outbox.$[e].lockedUntil': null } },
       { arrayFilters: [{ 'e.eventId': eventId, 'e.publishedAt': null }], timestamps: false },
     );
+  }
+
+  /** Counts a failed publish and parks the entry once `attempts` reaches `maxAttempts`; true when parked now. */
+  async recordFailure(ownerId: string, eventId: string, maxAttempts: number, at: Date): Promise<boolean> {
+    if (!Types.ObjectId.isValid(ownerId)) return false;
+    const owner = { [this.options.ownerField]: new Types.ObjectId(ownerId) } as QueryFilter<OutboxOwner>;
+    await this.model.updateOne(
+      { ...owner, 'outbox.eventId': eventId } as QueryFilter<OutboxOwner>,
+      { $inc: { 'outbox.$[e].attempts': 1 }, $set: { 'outbox.$[e].lockedUntil': null } },
+      { arrayFilters: [{ 'e.eventId': eventId, 'e.publishedAt': null, 'e.failedAt': null }], timestamps: false },
+    );
+    const parked = await this.model.updateOne(
+      { ...owner, 'outbox.eventId': eventId } as QueryFilter<OutboxOwner>,
+      { $set: { 'outbox.$[e].failedAt': at } },
+      {
+        arrayFilters: [
+          { 'e.eventId': eventId, 'e.publishedAt': null, 'e.failedAt': null, 'e.attempts': { $gte: maxAttempts } },
+        ],
+        timestamps: false,
+      },
+    );
+    return parked.modifiedCount > 0;
+  }
+
+  /** Removes published entries older than `olderThan` from every document (NFR-004 data minimisation). */
+  async purgePublished(olderThan: Date): Promise<number> {
+    const res = await this.model.updateMany(
+      { 'outbox.publishedAt': { $lt: olderThan } } as QueryFilter<OutboxOwner>,
+      { $pull: { outbox: { publishedAt: { $lt: olderThan } } } },
+      { timestamps: false },
+    );
+    return res.modifiedCount;
   }
 }

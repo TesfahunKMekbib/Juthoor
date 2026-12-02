@@ -258,21 +258,30 @@ localised text for them is optional later (en + ar, NFR-016).
 | T10 | [qa] | Docker integration suite + `test:int` script, **incl. TLS negative tests (§6)** and rate-limit tests | T9 | — |
 | T11 | [ci] | e2e step (Q-E8) + docker-integration job (**fresh certs per run, `down -v`**) + `npm audit --audit-level=high --omit=dev` | T10 | — |
 | T12 | [docs] | traceability prefixes, plan/ADR status, architecture.md + CLAUDE.md layout (`chore:` hotspot PR); ADR-0004/0006 status notes already recorded 2026-11-25 | T8 | with T9–T11 |
+
 **T4a notes (done):** outbox entries are embedded `outbox[]` on the activity (`libs/messaging/mongo-outbox.ts`; partial
 index `outbox.publishedAt` `$type: null`); the relay leases entries it takes (`OUTBOX_LOCK_MS`) so several instances do not
 publish the same entry. `/internal/v1/**` is excluded from the `/api` prefix (`libs/common/http/global-prefix.ts`), is
 `@Public()` only to skip the participant guard, and needs `x-juthoor-service-key` (`INTERNAL_SERVICE_KEY`, >= 32 chars).
 `ActivityDecided` is still written with every decision because the e2e suite consumes it (plan section 2 defers it).
-`markPending` never lets "retrying" overwrite "failedPermanently" (order-insensitive). `getForVerification` and
-`findWaiting` stay as TEMPORARY in-process reads until T4b removes them. New env: `INTERNAL_SERVICE_KEY`,
-`OUTBOX_POLL_MS` (500), `OUTBOX_BATCH_SIZE` (50), `OUTBOX_LOCK_MS` (10000).
+`markPending` never lets "retrying" overwrite "failedPermanently" (order-insensitive). `decide` re-reads the status
+(bounded) when it loses to a concurrent `markPending`, and resolves the activity type before writing, so an accepted
+activity always gets its `ActivityAccepted`. The in-memory bus rejects `publish` when a subscriber fails, so the relay
+keeps the entry and retries; after `OUTBOX_MAX_ATTEMPTS` the entry is parked (`failedAt`, logged by eventId) and published
+entries are purged after `OUTBOX_RETENTION_MS`. **Upgrade path:** `ActivitiesService.backfillSubmittedEvents` runs at every
+boot and gives each waiting activity that has no outbox entry (created before the outbox) an `ActivitySubmitted` entry; a
+verification job that already exists makes the republished event a no-op, so activity-service never reads the job
+collection. New env: `INTERNAL_SERVICE_KEY`, `OUTBOX_POLL_MS` (500), `OUTBOX_BATCH_SIZE` (50), `OUTBOX_LOCK_MS` (10000),
+`OUTBOX_MAX_ATTEMPTS` (10), `OUTBOX_RETENTION_MS` (24 h).
 
 **T4b notes (done):** `SubjectSource`/`PhotoSource` have one `HttpActivitySource` adapter (node `http`/`https`, so the T13
 CA agent applies; ids validated as 24-hex before they enter a URL; bounded bodies; stable `internal.*` codes) and an
 `InMemoryActivitySource` for tests. The job's embedded outbox gets `VerificationDecided` in the same conditional update as
 `result` (`recordDecision`: only while the claim is held and `result` is null) and `VerificationDeferred` in the same update
 as `retryAt`/`exhaust`. A disabled worker still enqueues on `ActivitySubmitted` (unique job per activity); only enabled
-workers attempt and sweep. `findWaiting` and `getForVerification` are gone; the temporary lint allow-list is deleted and
+workers attempt and sweep, and nothing is claimed before the process listens (no attempt or Deferred is spent on a startup
+race). The internal client treats only a 404 carrying `activity.notFound` / `photo.notFound` as "does not exist"; any other
+404 or error retries. `findWaiting` and `getForVerification` are gone; the temporary lint allow-list is deleted and
 verification-service importing activity-service now fails lint. **Transitional single process:** without
 `ACTIVITY_SERVICE_URL` the adapter calls this process's own HTTP server on `127.0.0.1` (port read per call, so the random
 e2e port works); with it set (T8) it calls that https URL with the CA agent. Without `INTERNAL_SERVICE_KEY` one random key

@@ -55,7 +55,7 @@ describe('InMemoryEventBus', () => {
     expect(h).not.toHaveBeenCalled();
   });
 
-  it('isolates a failing subscriber from the publisher and other subscribers (FR-015, FR-028)', async () => {
+  it('runs every subscriber but rejects publish when one fails, so the relay retries (FR-015, FR-028)', async () => {
     const bus = new InMemoryEventBus();
     const failing = jest.fn(() => {
       throw new Error('boom');
@@ -63,7 +63,7 @@ describe('InMemoryEventBus', () => {
     const healthy = jest.fn();
     bus.subscribe('ActivitySubmitted', failing);
     bus.subscribe('ActivitySubmitted', healthy);
-    await expect(bus.publish(evt('a1'))).resolves.toBeUndefined();
+    await expect(bus.publish(evt('a1'))).rejects.toThrow('1 subscriber(s) failed for ActivitySubmitted');
     expect(failing).toHaveBeenCalledTimes(1);
     expect(healthy).toHaveBeenCalledTimes(1);
   });
@@ -79,8 +79,8 @@ describe('InMemoryEventBus', () => {
       .spyOn((bus as unknown as { logger: { error: (m: string) => void } }).logger, 'error')
       .mockImplementation((m: string) => void logged.push(m));
     bus.subscribe('ActivitySubmitted', () => Promise.reject(new Error('secret-description')));
-    await bus.publish(evt('a9'));
-    await new Promise((r) => setImmediate(r));
+    const err = await bus.publish(evt('a9')).catch((e: Error) => e);
+    expect((err as Error).message).not.toContain('secret-description');
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain('ActivitySubmitted');
     expect(logged[0]).toContain('activityId=a9');
@@ -99,21 +99,20 @@ describe('InMemoryEventBus', () => {
     bus.subscribe('ActivitySubmitted', () => {
       throw 'plain';
     });
-    await bus.publish(evt('a2'));
+    await expect(bus.publish(evt('a2'))).rejects.toThrow('2 subscriber(s) failed');
     expect(logged[0]).toContain('Error');
     expect(logged[1]).toMatch(/failed \(activityId=a2\): error$/);
     expect(logged.join()).not.toContain('secret-description');
   });
 
-  it('runs an async handler to completion', async () => {
+  it('waits for an async handler to finish before publish resolves', async () => {
     const bus = new InMemoryEventBus();
     let done = false;
     bus.subscribe('ActivitySubmitted', async () => {
-      await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 10));
       done = true;
     });
     await bus.publish(evt('a1'));
-    await new Promise((r) => setImmediate(r));
     expect(done).toBe(true);
   });
 

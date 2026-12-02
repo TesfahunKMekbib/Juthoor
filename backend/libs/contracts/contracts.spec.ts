@@ -71,11 +71,27 @@ describe('validateEnvelope', () => {
       const env = {
         ...good(),
         type,
+        producer: type.startsWith('Verification') ? 'verification-service' : 'activity-service',
         eventId: type === 'VerificationDeferred' ? `${type}:a1:1` : `${type}:a1`,
         payload: samples[type],
       };
       expect(validateEnvelope(env).ok).toBe(true);
     }
+  });
+
+  it('allows each type from its own producer only (spoofing, NFR-033)', () => {
+    expect(validateEnvelope({ ...good(), producer: 'verification-service' })).toEqual({
+      ok: false,
+      errors: ['producer is not allowed for this type'],
+    });
+    const decided = {
+      ...good(),
+      type: 'VerificationDecided',
+      eventId: 'VerificationDecided:a1',
+      payload: { status: 'rejected', reasonCode: null, decidedAt: NOW.toISOString() },
+    };
+    expect(validateEnvelope(decided).ok).toBe(false); // activity-service may not claim a verification result
+    expect(validateEnvelope({ ...decided, producer: 'verification-service' }).ok).toBe(true);
   });
 
   it('rejects non-objects, unknown types and bad envelope fields', () => {
@@ -204,10 +220,20 @@ describe('payload identifiers (hardening)', () => {
       payload: { status: 'rejected', decidedAt: NOW.toISOString() },
     };
     expect(
-      validateEnvelope({ ...good(), ...base, payload: { ...base.payload, reasonCode: 'processing.retrying' } }).ok,
+      validateEnvelope({
+        ...good(),
+        ...base,
+        producer: 'verification-service',
+        payload: { ...base.payload, reasonCode: 'processing.retrying' },
+      }).ok,
     ).toBe(true);
     expect(
-      validateEnvelope({ ...good(), ...base, payload: { ...base.payload, reasonCode: 'free text here' } }).ok,
+      validateEnvelope({
+        ...good(),
+        ...base,
+        producer: 'verification-service',
+        payload: { ...base.payload, reasonCode: 'free text here' },
+      }).ok,
     ).toBe(false);
   });
 });

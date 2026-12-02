@@ -83,6 +83,82 @@ describe('OutboxRelay', () => {
     expect(seen).toHaveLength(2);
   });
 
+  it('parks a poison entry after maxAttempts failed publishes and leaves the others alone (logs eventId only)', async () => {
+    const { store, bus, seen } = setup(['a1', 'a2']);
+    const real = bus.publish.bind(bus);
+    jest
+      .spyOn(bus, 'publish')
+      .mockImplementation((e) => (e.activityId === 'a1' ? Promise.reject(new Error('secret')) : real(e)));
+    const relay = new OutboxRelay(store, bus, { pollMs: 1000, batchSize: 10, maxAttempts: 3 }, () => AT);
+    const logged: string[] = [];
+    jest
+      .spyOn((relay as unknown as { logger: { error: (m: string) => void } }).logger, 'error')
+      .mockImplementation((m: string) => void logged.push(m));
+    for (let i = 0; i < 3; i++) await relay.runOnce();
+    expect(store.isParked('ActivitySubmitted:a1')).toBe(true);
+    expect(store.sentAt('ActivitySubmitted:a1')).toBeNull(); // stays unpublished, never silently dropped
+    expect(logged.filter((m) => m.includes('parked'))).toEqual([
+      'Outbox entry parked after 3 failed publishes (eventId=ActivitySubmitted:a1)',
+    ]);
+    expect(logged.join()).not.toContain('secret');
+    await expect(relay.runOnce()).resolves.toEqual({ sent: 0, failed: 0 }); // parked entries are skipped
+    expect(seen).toEqual(['ActivitySubmitted:a2']);
+  });
+
+  it('survives a store that cannot count failures', async () => {
+    const { store, bus } = setup(['a1']);
+    jest.spyOn(bus, 'publish').mockRejectedValue(new Error('x'));
+    const failing: OutboxStore = {
+      findPending: (n) => store.findPending(n),
+      markSent: (o, e, a) => store.markSent(o, e, a),
+      recordFailure: () => Promise.reject(new Error('db')),
+    };
+    const relay = new OutboxRelay(failing, bus, { pollMs: 1000, batchSize: 10 });
+    jest
+      .spyOn((relay as unknown as { logger: { error: () => void } }).logger, 'error')
+      .mockImplementation(() => undefined);
+    await expect(relay.runOnce()).resolves.toEqual({ sent: 0, failed: 1 });
+  });
+
+  it('purges published entries older than the retention, at most every ten minutes, and survives a purge error', async () => {
+    const { store, bus, relay } = setup(['a1']);
+    const purge = jest.spyOn(store, 'purgePublished');
+    let t = AT.getTime();
+    const timed = new OutboxRelay(
+      store,
+      bus,
+      { pollMs: 1000, batchSize: 10, retentionMs: 3_600_000 },
+      () => new Date(t),
+    );
+    await relay.runOnce();
+    await timed.runOnce();
+    expect(purge).toHaveBeenCalledWith(new Date(AT.getTime() - 3_600_000));
+    await timed.runOnce();
+    expect(purge).toHaveBeenCalledTimes(2); // 1 from `relay`, 1 from `timed`: not again within 10 minutes
+    t += 11 * 60 * 1000;
+    await timed.runOnce();
+    expect(purge).toHaveBeenCalledTimes(3);
+    purge.mockRejectedValueOnce(new Error('db'));
+    t += 11 * 60 * 1000;
+    jest
+      .spyOn((timed as unknown as { logger: { error: () => void } }).logger, 'error')
+      .mockImplementation(() => undefined);
+    await expect(timed.runOnce()).resolves.toMatchObject({ failed: 0 });
+  });
+
+  it('InMemoryOutboxStore purges only sent entries older than the cut-off and ignores unknown failures', async () => {
+    const store = new InMemoryOutboxStore();
+    store.add({ ownerId: 'o', envelope: env('a1') });
+    store.add({ ownerId: 'o', envelope: env('a2') });
+    await store.markSent('o', 'ActivitySubmitted:a1', AT);
+    expect(await store.purgePublished(new Date(AT.getTime() + 1))).toBe(1);
+    expect(store.sentAt('ActivitySubmitted:a1')).toBeUndefined();
+    expect(store.sentAt('ActivitySubmitted:a2')).toBeNull();
+    expect(await store.recordFailure('o', 'missing', 3)).toBe(false);
+    expect(await store.recordFailure('o', 'ActivitySubmitted:a2', 1)).toBe(true);
+    expect(await store.recordFailure('o', 'ActivitySubmitted:a2', 1)).toBe(false); // already parked
+  });
+
   it('survives a failing outbox read', async () => {
     const { bus } = setup();
     const store: OutboxStore = {

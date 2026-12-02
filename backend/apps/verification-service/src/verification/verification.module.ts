@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Agent as HttpsAgent } from 'node:https';
@@ -27,6 +27,11 @@ import { VerificationJob, VerificationJobSchema } from './verification-job.schem
 import { VerificationService } from './verification.service.js';
 import { VerificationWorker } from './verification.worker.js';
 
+/** True once the HTTP server of this process is bound to a port. */
+function isListening(host: HttpAdapterHost): boolean {
+  return host.httpAdapter?.getHttpServer()?.address() != null;
+}
+
 const VERIFICATION_AGENT = Symbol('VERIFICATION_AGENT');
 const VERIFICATION_SERVICE_CONFIG = Symbol('VERIFICATION_SERVICE_CONFIG');
 
@@ -41,12 +46,17 @@ const VERIFICATION_SERVICE_CONFIG = Symbol('VERIFICATION_SERVICE_CONFIG');
   providers: [
     { provide: JOB_STORE, useClass: MongoJobStore },
     {
-      // One HTTP adapter serves both ports. Without ACTIVITY_SERVICE_URL (non-production only) it calls this
+      // One HTTP adapter serves both ports. Without ACTIVITY_SERVICE_URL (any environment) it calls this
       // process's own server on loopback, resolved per call because the port is only known after listen
       // (transitional single process, removed with T8). With an https URL it trusts the dev CA (T13, NFR-005).
       provide: SUBJECT_SOURCE,
       useFactory: (host: HttpAdapterHost) => {
         const configured = resolveActivityServiceUrl(process.env);
+        if (!configured && process.env.NODE_ENV === 'production') {
+          new Logger('VerificationModule').warn(
+            'ACTIVITY_SERVICE_URL is not set: calling this process own server on loopback (single-process mode).',
+          );
+        }
         const tls = configured?.startsWith('https:') ? loadTlsMaterial(process.env) : null;
         return new HttpActivitySource({
           serviceKey: resolveInternalServiceKey(process.env),
@@ -67,7 +77,14 @@ const VERIFICATION_SERVICE_CONFIG = Symbol('VERIFICATION_SERVICE_CONFIG');
       provide: OutboxRelayLifecycle,
       useFactory: (store: JobOutboxStore, bus: EventBus) => {
         const cfg = parseOutboxConfig(process.env);
-        return new OutboxRelayLifecycle(new OutboxRelay(store, bus, { pollMs: cfg.pollMs, batchSize: cfg.batchSize }));
+        return new OutboxRelayLifecycle(
+          new OutboxRelay(store, bus, {
+            pollMs: cfg.pollMs,
+            batchSize: cfg.batchSize,
+            maxAttempts: cfg.maxAttempts,
+            retentionMs: cfg.retentionMs,
+          }),
+        );
       },
       inject: [JobOutboxStore, EventBus],
     },
@@ -99,6 +116,7 @@ const VERIFICATION_SERVICE_CONFIG = Symbol('VERIFICATION_SERVICE_CONFIG');
         agent: VerificationAgent,
         audit: AuditService,
         store: JobStore,
+        host: HttpAdapterHost,
       ) =>
         new VerificationService({
           subjects,
@@ -110,8 +128,18 @@ const VERIFICATION_SERVICE_CONFIG = Symbol('VERIFICATION_SERVICE_CONFIG');
           retry: cfg.retry,
           leaseMs: cfg.worker.leaseMs,
           batchSize: cfg.worker.batchSize,
+          // Own-loopback mode can only call the internal API once this process listens (no attempt is wasted before).
+          isReady: () => !!resolveActivityServiceUrl(process.env) || isListening(host),
         }),
-      inject: [VERIFICATION_SERVICE_CONFIG, SUBJECT_SOURCE, PHOTO_SOURCE, VERIFICATION_AGENT, AuditService, JOB_STORE],
+      inject: [
+        VERIFICATION_SERVICE_CONFIG,
+        SUBJECT_SOURCE,
+        PHOTO_SOURCE,
+        VERIFICATION_AGENT,
+        AuditService,
+        JOB_STORE,
+        HttpAdapterHost,
+      ],
     },
     {
       provide: VerificationWorker,

@@ -8,8 +8,9 @@ import type { ActivitiesService } from './activities.service.js';
  * Applies verification-service results to activities (plan section 2 step 5; FR-026-028, FR-054). Delivery is
  * at-least-once and unordered, so safety comes from the conditional updates in ActivitiesService, not from
  * the handlers: a duplicate or late delivery matches no document and is a no-op, and a "deferred" that arrives
- * after the decision, or a "retrying" after "failedPermanently", changes nothing. Handler errors propagate to
- * the bus (retry, then dead-letter on Kafka); logs carry the activity id only.
+ * after the decision, or a "retrying" after "failedPermanently", changes nothing. A handler error is rethrown: the
+ * bus rejects `publish`, the relay leaves the outbox entry unsent and republishes it after its lease (parked after
+ * OUTBOX_MAX_ATTEMPTS; Kafka: retry then dead-letter), so a failure never loses the event. Logs carry ids only.
  */
 export class VerificationConsumer implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('VerificationConsumer');

@@ -43,7 +43,7 @@ export class HttpActivitySource implements SubjectSource, PhotoSource {
   async get(activityId: string): Promise<VerificationSubjectDto | null> {
     if (!ID.test(activityId)) return null;
     const reply = await this.call(`/internal/v1/activities/${activityId}/verification-subject`, 1_000_000);
-    if (reply.status === 404) return null;
+    if (this.isNotFound(reply, 'activity.notFound')) return null;
     this.assertOk(reply);
     let json: unknown;
     try {
@@ -62,9 +62,23 @@ export class HttpActivitySource implements SubjectSource, PhotoSource {
       `/internal/v1/activities/${activityId}/photos/${photoId}`,
       this.options.maxPhotoBytes ?? 16 * 1024 * 1024,
     );
-    if (reply.status === 404) return null;
+    if (this.isNotFound(reply, 'photo.notFound')) return null;
     this.assertOk(reply);
     return { buffer: reply.body, mimeType: reply.contentType };
+  }
+
+  /**
+   * "Does not exist" only when activity-service says so by its own error code. Any other 404 (a wrong base URL, a
+   * proxy, a route that is not there) is a technical failure that retries, never a silent "nothing to verify".
+   */
+  private isNotFound(reply: Reply, code: string): boolean {
+    if (reply.status !== 404) return false;
+    try {
+      const body: unknown = JSON.parse(reply.body.toString('utf8'));
+      return typeof body === 'object' && body !== null && (body as { code?: unknown }).code === code;
+    } catch {
+      return false;
+    }
   }
 
   private assertOk(reply: Reply): void {

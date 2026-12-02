@@ -32,12 +32,16 @@ describe('outbox records', () => {
       createdAt: T0,
     });
     expect(toEnvelope(id, r)).toEqual(e);
+    // the stored version is used, not a constant
+    expect(toEnvelope(id, { ...r, version: 2 }).version).toBe(2);
+    expect(toEnvelope(id, { ...r, version: undefined as never }).version).toBe(1); // entries written before
   });
 
   it('isDue: unpublished and not leased by another relay', () => {
     const r = toOutboxRecord(envelope());
     expect(isDue(r, T0)).toBe(true);
     expect(isDue({ ...r, publishedAt: T0 }, T0)).toBe(false);
+    expect(isDue({ ...r, failedAt: T0 }, T0)).toBe(false); // parked
     expect(isDue({ ...r, lockedUntil: new Date(T0.getTime() + 1) }, T0)).toBe(false);
     expect(isDue({ ...r, lockedUntil: new Date(T0.getTime() - 1) }, T0)).toBe(true);
     expect(isDue({ ...r, lockedUntil: undefined as never, publishedAt: undefined as never }, T0)).toBe(true); // old docs
@@ -112,6 +116,31 @@ describe('MongoOutboxStore', () => {
     expect(model.updateOne).toHaveBeenCalledTimes(1);
   });
 
+  it('recordFailure counts the failure, then parks only once attempts reach the limit', async () => {
+    const { model, store } = make([]);
+    model.updateOne.mockResolvedValueOnce({}).mockResolvedValueOnce({ modifiedCount: 0 });
+    expect(await store.recordFailure(id, 'E1', 3, T0)).toBe(false);
+    expect(model.updateOne.mock.calls[0]![1]).toEqual({
+      $inc: { 'outbox.$[e].attempts': 1 },
+      $set: { 'outbox.$[e].lockedUntil': null },
+    });
+    expect((model.updateOne.mock.calls[1]![2] as { arrayFilters: unknown[] }).arrayFilters[0]).toMatchObject({
+      'e.attempts': { $gte: 3 },
+    });
+    model.updateOne.mockResolvedValueOnce({}).mockResolvedValueOnce({ modifiedCount: 1 });
+    expect(await store.recordFailure(id, 'E1', 3, T0)).toBe(true);
+    expect(await store.recordFailure('nope', 'E1', 3, T0)).toBe(false);
+  });
+
+  it('purgePublished pulls only entries published before the cut-off', async () => {
+    const model = {
+      updateMany: jest.fn<(...a: unknown[]) => Promise<unknown>>().mockResolvedValue({ modifiedCount: 2 }),
+    };
+    const store = new MongoOutboxStore(model as unknown as Model<OutboxOwner>, { ownerField: '_id', lockMs: 1 });
+    expect(await store.purgePublished(T0)).toBe(2);
+    expect(model.updateMany.mock.calls[0]![1]).toEqual({ $pull: { outbox: { publishedAt: { $lt: T0 } } } });
+  });
+
   it('defaults the clock to the real time', async () => {
     const model = { findOneAndUpdate: jest.fn(() => lean(null)) };
     const store = new MongoOutboxStore(model as unknown as Model<OutboxOwner>, { ownerField: '_id', lockMs: 1 });
@@ -121,12 +150,26 @@ describe('MongoOutboxStore', () => {
 
 describe('parseOutboxConfig', () => {
   it('has defaults within the plan budget and validates values', () => {
-    expect(parseOutboxConfig({})).toEqual({ pollMs: 500, batchSize: 50, lockMs: 10000 });
+    expect(parseOutboxConfig({})).toEqual({
+      pollMs: 500,
+      batchSize: 50,
+      lockMs: 10000,
+      maxAttempts: 10,
+      retentionMs: 86_400_000,
+    });
     expect(parseOutboxConfig({ OUTBOX_POLL_MS: '50', OUTBOX_BATCH_SIZE: '5', OUTBOX_LOCK_MS: '200' })).toEqual({
       pollMs: 50,
       batchSize: 5,
       lockMs: 200,
+      maxAttempts: 10,
+      retentionMs: 86_400_000,
     });
+    expect(parseOutboxConfig({ OUTBOX_MAX_ATTEMPTS: '3', OUTBOX_RETENTION_MS: '3600000' })).toMatchObject({
+      maxAttempts: 3,
+      retentionMs: 3_600_000,
+    });
+    expect(() => parseOutboxConfig({ OUTBOX_MAX_ATTEMPTS: '0' })).toThrow(/OUTBOX_MAX_ATTEMPTS/);
+    expect(() => parseOutboxConfig({ OUTBOX_RETENTION_MS: '5' })).toThrow(/OUTBOX_RETENTION_MS/);
     expect(() => parseOutboxConfig({ OUTBOX_POLL_MS: '1' })).toThrow(/OUTBOX_POLL_MS/);
     expect(() => parseOutboxConfig({ OUTBOX_BATCH_SIZE: 'x' })).toThrow(/OUTBOX_BATCH_SIZE/);
   });

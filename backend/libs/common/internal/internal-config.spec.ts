@@ -1,7 +1,7 @@
 import { InternalConfigError, resolveActivityServiceUrl, resolveInternalServiceKey } from './internal-config.js';
 
 describe('resolveInternalServiceKey', () => {
-  const key = 'a'.repeat(40);
+  const key = 'Zk3pQ8vLm2Xn9RtYb7Wc4HdJs6FgA1eU';
   it('uses the configured key', () => {
     expect(resolveInternalServiceKey({ INTERNAL_SERVICE_KEY: ` ${key} ` })).toBe(key);
   });
@@ -10,6 +10,10 @@ describe('resolveInternalServiceKey', () => {
     expect(() => resolveInternalServiceKey({ INTERNAL_SERVICE_KEY: 'short', NODE_ENV: 'production' })).toThrow(
       InternalConfigError,
     );
+  });
+  it('rejects a low-entropy key: one repeated character or too few distinct characters', () => {
+    expect(() => resolveInternalServiceKey({ INTERNAL_SERVICE_KEY: 'a'.repeat(40) })).toThrow(/predictable/);
+    expect(() => resolveInternalServiceKey({ INTERNAL_SERVICE_KEY: 'abcabcabc'.repeat(5) })).toThrow(/predictable/);
   });
   it('requires a key in production once the activity service is a separate service', () => {
     const env = { NODE_ENV: 'production', ACTIVITY_SERVICE_URL: 'https://a:3001' };

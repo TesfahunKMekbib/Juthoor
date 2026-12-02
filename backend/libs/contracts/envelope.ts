@@ -68,6 +68,15 @@ const PAYLOAD_FIELDS: Record<EventType, Record<string, FieldKind>> = {
   },
 };
 
+/** Who may publish each type: a message claiming another producer is rejected (spoofing, NFR-033). */
+const PRODUCER_OF: Record<EventType, Producer> = {
+  ActivitySubmitted: 'activity-service',
+  ActivityDecided: 'activity-service',
+  ActivityAccepted: 'activity-service',
+  VerificationDecided: 'verification-service',
+  VerificationDeferred: 'verification-service',
+};
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 /** Real user ids are 24-hex ObjectIds; codes are short identifiers (seed codes, units, reason codes). */
@@ -119,6 +128,7 @@ export function validateEnvelope(value: unknown): EnvelopeValidation {
     errors.push('type is not known');
     return { ok: false, errors };
   }
+  if (value['producer'] !== PRODUCER_OF[type as EventType]) errors.push('producer is not allowed for this type');
   const fields = PAYLOAD_FIELDS[type as EventType];
   const payload = value['payload'];
   if (!isRecord(payload)) {

@@ -125,7 +125,13 @@ const agentConfig = {
 };
 const T0 = new Date('2026-11-25T10:00:00Z');
 
-function setup(opts: { agent?: { assess: (i: unknown) => Promise<AgentAssessment> }; model?: MultimodalModel } = {}) {
+function setup(
+  opts: {
+    agent?: { assess: (i: unknown) => Promise<AgentAssessment> };
+    model?: MultimodalModel;
+    isReady?: () => boolean;
+  } = {},
+) {
   const clock = { t: T0.getTime() };
   const now = () => new Date(clock.t);
   const model = new SwitchModel(opts.model ?? new MockMultimodalModel({ mode: 'fixed', score: 0.95 }));
@@ -152,6 +158,7 @@ function setup(opts: { agent?: { assess: (i: unknown) => Promise<AgentAssessment
       retry: { maxAttempts: 3, backoffBaseMs: 1000 },
       leaseMs: 60000,
       batchSize: 5,
+      isReady: opts.isReady,
       now,
     });
   const svc = build();
@@ -414,6 +421,33 @@ describe('VerificationService', () => {
     await s.svc.onSubmitted(id);
     expect(s.store.jobs.get(id)!.lastErrorCode).toBe('internal.unauthorized');
     expect(s.published().map((e) => e.type)).toEqual(['VerificationDeferred']);
+  });
+
+  it('a failing closing write after the decision retries without a VerificationDeferred (event already written)', async () => {
+    const s = setup();
+    const id = s.addActivity();
+    jest.spyOn(s.store, 'done').mockRejectedValueOnce(new Error('db down'));
+    await s.svc.onSubmitted(id);
+    expect(s.published().map((e) => e.type)).toEqual(['VerificationDecided']); // no Deferred
+    expect(s.store.jobs.get(id)).toMatchObject({ state: 'queued', lastErrorCode: 'processing.error' });
+    s.clock.t += 1001;
+    expect(await s.svc.sweep()).toBe(1); // retry only appends the audit, no second AI call or event
+    expect(s.store.jobs.get(id)!.state).toBe('done');
+    expect(s.published()).toHaveLength(1);
+    expect(s.audit.entries.size).toBe(1);
+  });
+
+  it('claims nothing before the internal API is reachable: no attempt spent, no Deferred (startup)', async () => {
+    let ready = false;
+    const s = setup({ isReady: () => ready });
+    const id = s.addActivity();
+    await s.svc.onSubmitted(id);
+    expect(await s.svc.sweep()).toBe(0);
+    expect(s.store.jobs.get(id)).toMatchObject({ state: 'queued', attempts: 0 });
+    expect(s.published()).toEqual([]);
+    ready = true;
+    expect(await s.svc.sweep()).toBe(1);
+    expect(s.published().map((e) => e.type)).toEqual(['VerificationDecided']);
   });
 
   it('does one job for a duplicate ActivitySubmitted (FR-015, FR-028)', async () => {

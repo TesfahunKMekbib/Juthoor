@@ -8,7 +8,10 @@ export type EventHandler<K extends EventType = EventType> = (envelope: EventEnve
  * Consumers must treat `envelope.activityId` as an idempotency key (FR-015, FR-028, FR-046).
  */
 export abstract class EventBus {
-  /** Resolves once the adapter has accepted the event. Never rejects because of a subscriber. */
+  /**
+   * Resolves once the adapter has accepted the event (in-memory: once every subscriber finished). Rejects when the
+   * event cannot be delivered, so the outbox relay keeps the entry and retries (FR-015, FR-028).
+   */
   abstract publish<K extends EventType>(envelope: EventEnvelope<K>): Promise<void>;
   /** Returns an unsubscribe function. */
   abstract subscribe<K extends EventType>(type: K, handler: EventHandler<K>): () => void;

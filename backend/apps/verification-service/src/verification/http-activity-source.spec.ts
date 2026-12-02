@@ -74,8 +74,22 @@ describe('HttpActivitySource (plan step 3)', () => {
     };
     expect(await source().read(A, P)).toEqual({ buffer: Buffer.from([1, 2, 3]), mimeType: 'image/png' });
     expect(seen[0]!.url).toBe(`/internal/v1/activities/${A}/photos/${P}`);
-    handler = json(404, {});
+    handler = json(404, { code: 'photo.notFound' });
     expect(await source().read(A, P)).toBeNull();
+  });
+
+  it('treats a 404 without the service own not-found code as a technical failure, never as "nothing to do"', async () => {
+    for (const body of [{}, { message: 'Cannot GET' }, { code: 'photo.notFound' }]) {
+      handler = json(404, body);
+      await expect(source().get(A)).rejects.toMatchObject({ code: 'internal.unavailable' });
+    }
+    handler = (_q, res) => {
+      res.writeHead(404, { 'content-type': 'text/html' });
+      res.end('<html>not found</html>');
+    };
+    await expect(source().get(A)).rejects.toMatchObject({ code: 'internal.unavailable' });
+    handler = json(404, { code: 'activity.notFound' });
+    await expect(source().read(A, P)).rejects.toMatchObject({ code: 'internal.unavailable' });
   });
 
   it('defaults the content type when the server sends none', async () => {
