@@ -9,6 +9,9 @@ export interface ParticipantContext {
 export interface ParticipantRequest {
   participant?: ParticipantContext;
   headers?: Record<string, unknown>;
+  method?: string;
+  url?: string;
+  originalUrl?: string;
 }
 
 /** Replaceable identity source. A future JWT resolver is bound to this token (FR-001, deferred). */

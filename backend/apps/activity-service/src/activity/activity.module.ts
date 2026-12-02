@@ -14,6 +14,7 @@ import { ActivityTypesController } from './activity-types.controller.js';
 import { ActivityTypesService } from './activity-types.service.js';
 import { Activity, ActivitySchema } from './activity.schema.js';
 import { LOCATION_CIPHER } from './activity.tokens.js';
+import { HealthController } from './health.controller.js';
 import { InternalActivitiesController } from './internal-activities.controller.js';
 import { OutboxBackfill } from './outbox-backfill.js';
 import { VerificationConsumer } from './verification-consumer.js';
@@ -27,7 +28,7 @@ import { VerificationConsumer } from './verification-consumer.js';
     StorageModule,
     ImageModule,
   ],
-  controllers: [ActivityTypesController, ActivitiesController, InternalActivitiesController],
+  controllers: [HealthController, ActivityTypesController, ActivitiesController, InternalActivitiesController],
   providers: [
     ActivitiesService,
     ActivityTypesService,

@@ -33,7 +33,8 @@ export default tseslint.config(
           patterns: [
             {
               group: ['**/dev/**', '**/dev'],
-              message: 'src/dev is development-only; only app.module.ts may load it (ADR-0010).',
+              message:
+                'src/dev is development-only (ADR-0010): no static imports; only app.module.ts and the gateway module load it, dynamically.',
             },
           ],
         },

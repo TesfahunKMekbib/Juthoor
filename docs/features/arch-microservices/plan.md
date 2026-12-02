@@ -165,6 +165,7 @@ never expected.
   — the variable table lives in this plan; the owner creates the files. TLS variables for every service:
   `TLS_CA_FILE, TLS_CERT_FILE, TLS_KEY_FILE` (paths to mounted certs, §5.1); Mongo `MONGODB_URI` carries
   `tls=true&tlsCAFile=…`; `BROKER_SSL_CA_FILE`; `STORAGE_ENDPOINT=https://minio:9000` + `STORAGE_FORCE_PATH_STYLE=true`.
+  Storage also takes `STORAGE_PROVIDER` (`gridfs`|`s3`), `STORAGE_REGION, STORAGE_BUCKET, STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY, STORAGE_MAX_OBJECT_BYTES, STORAGE_CONNECT_TIMEOUT_MS, STORAGE_REQUEST_TIMEOUT_MS`; `TLS_CA_FILE` **replaces** the system trust store for storage too (only that CA is trusted).
 
 ### 5.1 Internal TLS (owner decision 5, 2026-11-25: *"Enable internal TLS in accordance with NFR-005."*)
 NFR-005: *"The system shall protect personal data transmitted over network connections using TLS 1.2 or later."*
@@ -251,8 +252,8 @@ localised text for them is optional later (en + ar, NFR-016).
 | T4a | [backend] | activity-service: embedded outbox on submit/decide, consumers for decided/deferred, internal subject/photo controller + service-key guard — **Status: done (local commit, PR pending; notes below)** | T2, T3 | with T4b |
 | T4b | [backend] | verification-service: ports `SubjectSource`/`PhotoSource` (HTTP adapters **over HTTPS with the CA agent**), job outbox, drop `findWaiting`, narrow `buildAgentInput` type — **Status: done (local commit, PR pending; notes below)** | T2, T3, T13 | with T4a |
 | T5 | [backend] | Kafka adapter on `@confluentinc/kafka-javascript` (package check ✔), topic bootstrap, DLQ; **`sasl_ssl` + `ssl.ca.location`** config | T3, T13 | with T4a/b |
-| T6 | [backend] | api-gateway app: routing whitelist, streaming proxy (fixed target allowlist; **HTTPS upstream with CA**), identity signing + `GatewayParticipantResolver`, throttler (§3.1 config), request id, health (package check ✔ ×2) | T1, T13 | with T3, T7 |
-| T7 | [backend] | S3/MinIO `PhotoStorage` adapter selected by `STORAGE_PROVIDER`; `forcePathStyle`, **https endpoint + CA** (package check ✔) | T1, T13 | with T3, T6 |
+| T6 | [backend] | api-gateway app: routing whitelist, streaming proxy (fixed target allowlist; **HTTPS upstream with CA**), identity signing + `GatewayParticipantResolver`, throttler (§3.1 config), request id, health (package check ✔ ×2) — **Status: done (Q-F8 values are engineering defaults)** | T1, T13 | with T3, T7 |
+| T7 | [backend] | S3/MinIO `PhotoStorage` adapter selected by `STORAGE_PROVIDER`; `forcePathStyle`, **https endpoint + CA** (package check ✔). Note: a future sweep should remove orphaned `photos/*` keys left when a rollback delete fails | T1, T13 | with T3, T6 |
 | T8 | [backend] | Per-service `main.ts`/root modules/config (**HTTPS listeners + TLS config validation**); remove transitional `src/main.ts`, `app.module.ts`; e2e harness via gateway (plaintext loopback) | T4a, T4b, T5, T6 | — |
 | T9 | [backend] | Dockerfiles (confluent install script runs, condition 2), `compose.yml`, `compose.test.yml`, `.dockerignore`; **`scripts/dev-certs.sh`, `certs-init` service, `certs` volume, TLS flags for Kafka/Mongo/MinIO, `.gitignore certs/`** | T7, T8 | — |
 | T10 | [qa] | Docker integration suite + `test:int` script, **incl. TLS negative tests (§6)** and rate-limit tests | T9 | — |
@@ -308,6 +309,9 @@ implementation scope. ... Keep the migration limited to Add an Activity and reta
   OD-7 packages — approved subject to checks; checks passed (§12). Payment — future only (Q-F5).
 - **Still open:** Q-F8 (owner confirms the engineering defaults in §3.1), Q-F9 (Redis throttler store before
   gateway scale-out), Q-F6 (CI runner budget), Q-F7 (`.env.example` per service).
+  **Q-F9 also covers the services' signed-identity replay guard (T6):** it is in memory per service instance, so a shared
+  replay store is needed before running more than one instance of any service that verifies gateway signatures
+  (otherwise a captured request can be replayed once per instance within the 60 s window). Capacity: `GATEWAY_REPLAY_CAPACITY`.
 
 ## 12. Package checks (gate: before the first task adding each package)
 security-reviewer, 2026-11-25: throwaway npm install with NestJS 12.6, `--ignore-scripts`, `npm audit` 0 vulnerabilities.

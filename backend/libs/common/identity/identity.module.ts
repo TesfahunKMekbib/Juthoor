@@ -9,7 +9,7 @@ import { ParticipantGuard } from './participant.guard.js';
  */
 @Module({})
 export class IdentityModule {
-  static register(resolverModule?: Type<unknown>): DynamicModule {
+  static register(resolverModule?: Type<unknown> | DynamicModule): DynamicModule {
     return {
       module: IdentityModule,
       imports: resolverModule ? [resolverModule] : [],

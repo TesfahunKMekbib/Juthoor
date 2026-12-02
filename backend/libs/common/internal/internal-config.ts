@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isLowEntropyKey } from './key-strength.js';
 import { MIN_SERVICE_KEY_LENGTH } from './service-key.guard.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -11,7 +12,6 @@ export class InternalConfigError extends Error {
 }
 
 const isProduction = (env: Env) => (env['NODE_ENV'] ?? '').trim().toLowerCase() === 'production';
-const MIN_DISTINCT_KEY_CHARS = 10;
 let ephemeralKey: string | undefined;
 
 /**
@@ -26,8 +26,7 @@ export function resolveInternalServiceKey(env: Env): string {
     if (key.length < MIN_SERVICE_KEY_LENGTH) {
       throw new InternalConfigError(`INTERNAL_SERVICE_KEY must be at least ${MIN_SERVICE_KEY_LENGTH} characters.`);
     }
-    // A guessable key (one repeated character, a few distinct characters) is no secret at all.
-    if (new Set(key).size < MIN_DISTINCT_KEY_CHARS) {
+    if (isLowEntropyKey(key)) {
       throw new InternalConfigError('INTERNAL_SERVICE_KEY is too predictable; use a random value.');
     }
     return key;
