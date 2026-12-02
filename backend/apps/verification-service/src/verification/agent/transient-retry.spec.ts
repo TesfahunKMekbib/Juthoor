@@ -1,5 +1,5 @@
-import type { ImagePreparer } from '../../../../libs/integration/ai/image-prep.js';
-import { MockMultimodalModel, type ScriptEntry } from '../../../../libs/integration/ai/mock-multimodal-model.js';
+import type { ImagePreparer } from '../../../../../libs/integration/ai/image-prep.js';
+import { MockMultimodalModel, type ScriptEntry } from '../../../../../libs/integration/ai/mock-multimodal-model.js';
 import { AgentTechnicalError, VerificationAgent, type AgentConfig } from './verification-agent.js';
 import type { AgentInput } from './prompts/index.js';
 

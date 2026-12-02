@@ -1,7 +1,7 @@
 import { aggregate, type AggregateInput } from './aggregate.js';
 import { parseClaim, type ClaimFindings, type EvidenceFindings } from './findings.js';
 import { buildClaimPrompt, buildEvidencePrompt, type AgentInput } from './prompts/index.js';
-import { MockMultimodalModel } from '../../../../libs/integration/ai/mock-multimodal-model.js';
+import { MockMultimodalModel } from '../../../../../libs/integration/ai/mock-multimodal-model.js';
 import { buildAgentInput } from '../agent-input.js';
 import { decideOutcome } from '../decide-outcome.js';
 
