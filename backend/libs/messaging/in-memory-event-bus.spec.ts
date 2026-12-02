@@ -128,7 +128,7 @@ describe('InMemoryEventBus', () => {
       bus.subscribe('ActivitySubmitted', h);
       const err = await bus.publish(bad()).catch((e: Error) => e);
       expect(err).toBeInstanceOf(Error);
-      expect((err as Error).message).toContain('payload.emirate is not allowed');
+      expect((err as Error).message).toContain('1 field(s) that are not allowed');
       expect((err as Error).message).not.toContain('Dubai');
       expect(h).not.toHaveBeenCalled();
     });
@@ -152,7 +152,7 @@ describe('InMemoryEventBus', () => {
       );
       expect(h).not.toHaveBeenCalled();
       expect(logged[0]).toContain('eventId=ActivitySubmitted:a1');
-      expect(logged[0]).toContain('payload.emirate is not allowed');
+      expect(logged[0]).toContain('1 field(s) that are not allowed');
       expect(logged[0]).not.toContain('Dubai');
       expect(logged[1]).toContain('eventId=unknown');
     });

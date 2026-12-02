@@ -161,13 +161,9 @@ describe('validateEnvelope', () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.errors).toEqual(
-        expect.arrayContaining([
-          'payload.emirate is not allowed',
-          'payload.description is not allowed',
-          'payload.coordinates is not allowed',
-        ]),
-      );
+      // Only the count is reported: attacker-chosen key names are never echoed.
+      expect(result.errors).toEqual(expect.arrayContaining(['payload has 3 field(s) that are not allowed']));
+      expect(JSON.stringify(result.errors)).not.toContain('emirate');
       expect(JSON.stringify(result.errors)).not.toContain('secret-text');
     }
   });

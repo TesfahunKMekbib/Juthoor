@@ -22,6 +22,7 @@ module.exports = {
     'apps/**/*.ts',
     'libs/**/*.ts',
     '!**/*.spec.ts',
+    '!**/*.int-spec.ts',
     '!**/*.module.ts',
     '!**/*.schema.ts',
     '!**/dto/**',

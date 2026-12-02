@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:native": "node scripts/build-native.mjs",
     "seed:dev": "node scripts/build.mjs && node --env-file-if-exists=.env dist/src/dev/seed.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
@@ -24,6 +25,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1177.0",
+    "@confluentinc/kafka-javascript": "1.11.0",
     "@nestjs/common": "^12.6.0",
     "@nestjs/core": "^12.6.0",
     "@nestjs/mongoose": "^12.0.1",
@@ -46,5 +48,11 @@
     "ts-jest": "^29.4.15",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.73.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "glob": "14.0.7",
+    "minimatch": "11.0.10",
+    "tar": "8.1.0"
   }
 }

@@ -134,7 +134,9 @@ export function validateEnvelope(value: unknown): EnvelopeValidation {
   if (!isRecord(payload)) {
     errors.push('payload must be an object');
   } else {
-    for (const key of Object.keys(payload)) if (!(key in fields)) errors.push(`payload.${key} is not allowed`);
+    // Never echo attacker-chosen key names: only the count of unexpected fields.
+    const unknown = Object.keys(payload).filter((key) => !(key in fields)).length;
+    if (unknown > 0) errors.push(`payload has ${unknown} field(s) that are not allowed`);
     for (const [key, kind] of Object.entries(fields)) {
       if (!fieldOk(kind, payload[key])) errors.push(`payload.${key} is invalid`);
     }

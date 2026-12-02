@@ -225,6 +225,10 @@ via internal API). No coordinates anywhere on the wire or in events (FR-020 GPS 
 manual location only); emirate only in the internal subject response (NFR-004, NFR-007). Logs: eventId,
 activityId, codes only. AI stays mock in production (ADR-0012 boot check moves to verification-service).
 TLS ≥ 1.2 on every internal link (NFR-005, decided Q-F4): §5.1.
+T5/T9 broker notes: the adapter refuses to publish as any producer other than `BROKER_SELF_PRODUCER`, but that is app-level only.
+T9 must add per-service SCRAM users and ACLs: produce on own topics **and on `<consumed topic>.dlq`**, consume only subscribed topics
+with the service's group; in production topics are created by the platform (`BROKER_CREATE_TOPICS` defaults to false there). DLQ topics
+hold raw messages (ids and codes only): set a retention period and restrict read ACLs to operators.
 
 ## 8. Future services (contracts only; not built)
 | Service | Consumes | Publishes / note |
@@ -251,7 +255,7 @@ localised text for them is optional later (en + ar, NFR-016).
 | T3 | [backend] | `libs/contracts` + `libs/messaging`: envelope, topics, `EventBus` port, in-memory adapter (ex `EventsService`), outbox relay + specs | T1 | with T2, T13, T6, T7 |
 | T4a | [backend] | activity-service: embedded outbox on submit/decide, consumers for decided/deferred, internal subject/photo controller + service-key guard — **Status: done (local commit, PR pending; notes below)** | T2, T3 | with T4b |
 | T4b | [backend] | verification-service: ports `SubjectSource`/`PhotoSource` (HTTP adapters **over HTTPS with the CA agent**), job outbox, drop `findWaiting`, narrow `buildAgentInput` type — **Status: done (local commit, PR pending; notes below)** | T2, T3, T13 | with T4a |
-| T5 | [backend] | Kafka adapter on `@confluentinc/kafka-javascript` (package check ✔), topic bootstrap, DLQ; **`sasl_ssl` + `ssl.ca.location`** config | T3, T13 | with T4a/b |
+| T5 | [backend] | Kafka adapter on `@confluentinc/kafka-javascript` (package check ✔), topic bootstrap, DLQ; **`sasl_ssl` + `ssl.ca.location`** config — **Status: done (local, uncommitted; build-from-source note in §12)** | T3, T13 | with T4a/b |
 | T6 | [backend] | api-gateway app: routing whitelist, streaming proxy (fixed target allowlist; **HTTPS upstream with CA**), identity signing + `GatewayParticipantResolver`, throttler (§3.1 config), request id, health (package check ✔ ×2) — **Status: done (Q-F8 values are engineering defaults)** | T1, T13 | with T3, T7 |
 | T7 | [backend] | S3/MinIO `PhotoStorage` adapter selected by `STORAGE_PROVIDER`; `forcePathStyle`, **https endpoint + CA** (package check ✔). Note: a future sweep should remove orphaned `photos/*` keys left when a rollback delete fails | T1, T13 | with T3, T6 |
 | T8 | [backend] | Per-service `main.ts`/root modules/config (**HTTPS listeners + TLS config validation**); remove transitional `src/main.ts`, `app.module.ts`; e2e harness via gateway (plaintext loopback) | T4a, T4b, T5, T6 | — |
@@ -329,6 +333,14 @@ Conditions: (1) exact versions pinned in `package-lock.json`; (2) Confluent inst
 only behind the `libs/messaging` port (NFR-023), not the NestJS transport; (4) proxy: fixed target allowlist (no
 request-derived targets, SSRF), `changeOrigin`, forwarded-header hygiene; (5) shared (Redis) throttler store before
 more than one gateway instance (Q-F9); (6) `npm audit --audit-level=high --omit=dev` in CI (T11).
+**T5 build decision (supersedes the install note in §4 and condition 2):** the prebuilt-binary download needs `tar` (node-pre-gyp), which
+carries HIGH advisories (`tar <= 8.0.1`; `overrides: tar 8.1.0` fixes the audit but the prebuilt then failed to load), and the package's own
+source mode downloads OpenSSL. So `backend/.npmrc` sets `ignore-scripts=true` (no dependency install script runs; nothing is downloaded or
+unpacked) and `npm run build:native` (`scripts/build-native.mjs`) compiles the bundled librdkafka with `CKJS_LINKING=dynamic` against the
+system OpenSSL/zlib/zstd (~40 s). It needs gcc/g++, make, python3 and openssl/zlib/zstd dev headers; SASL SCRAM/PLAIN and TLS need no
+cyrus-sasl (GSSAPI is off). Run it after every `npm ci`; Dockerfiles (T9) need the toolchain in the build stage and `libssl3`, `zlib1g`,
+`libzstd1` in the runtime stage. `package.json` also overrides `cross-spawn`, `glob`, `minimatch` (dev-only advisories) and `tar`.
+The `cross-spawn`/`glob`/`minimatch`/`tar` overrides are outside the ranges the parents declare: re-check them (and drop them when parents catch up) on every dependency upgrade.
 Gate: **passed** for the four approved packages. Any other new package (e.g. a Redis client) needs its own check.
 
 ## 13. Risks
