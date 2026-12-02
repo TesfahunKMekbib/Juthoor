@@ -11,7 +11,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "seed:dev": "node scripts/build.mjs && node --env-file-if-exists=.env dist/src/dev/seed.js",
-    "typecheck":"tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"**/*.ts\"",
@@ -22,10 +22,13 @@
     "verify": "npm run typecheck && npm run lint && npm run test:cov"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1177.0",
     "@nestjs/common": "^12.6.0",
     "@nestjs/core": "^12.6.0",
     "@nestjs/mongoose": "^12.0.1",
     "@nestjs/platform-express": "^12.6.0",
+    "@nestjs/throttler": "6.8.0",
+    "http-proxy-middleware": "4.2.2",
     "mongoose": "^9.12.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
