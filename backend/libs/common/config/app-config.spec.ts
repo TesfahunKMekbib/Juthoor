@@ -1,7 +1,7 @@
 import { ConfigError, createLocationCipher, loadAppConfig, parseEncryptionKey, uploadLimits } from './app-config.js';
 
 const KEY_HEX = 'ab'.repeat(32);
-const base = { LOCATION_ENCRYPTION_KEY: KEY_HEX };
+const base = { LOCATION_ENCRYPTION_KEY: KEY_HEX, MONGODB_URI: 'mongodb://127.0.0.1:27017/juthoor_activity' };
 const problems = (env: Record<string, string | undefined>): string[] => {
   try {
     loadAppConfig(env);
@@ -16,7 +16,7 @@ describe('loadAppConfig (plan section 4)', () => {
     const c = loadAppConfig(base);
     expect(c).toMatchObject({ port: 3000, uploadMaxFileMb: 8, uploadMaxFiles: 6 });
     expect(c.locationEncryptionKey).toHaveLength(32);
-    expect(c.mongodbUri).toContain('mongodb://');
+    expect(c.mongodbUri).toBe(base.MONGODB_URI);
   });
   it('reads explicit values', () => {
     const c = loadAppConfig({
@@ -30,7 +30,7 @@ describe('loadAppConfig (plan section 4)', () => {
     expect(c).toMatchObject({ port: 4000, mongodbUri: 'mongodb://db/x', uploadMaxFileMb: 2, nodeEnv: 'development' });
   });
   it('requires the encryption key and rejects malformed keys without echoing them (NFR-004)', () => {
-    expect(problems({})).toEqual(['LOCATION_ENCRYPTION_KEY is required']);
+    expect(problems({ MONGODB_URI: base.MONGODB_URI })).toEqual(['LOCATION_ENCRYPTION_KEY is required']);
     const bad = problems({ LOCATION_ENCRYPTION_KEY: 'sekret-short' });
     expect(bad[0]).toMatch(/LOCATION_ENCRYPTION_KEY must be 32 bytes/);
     expect(JSON.stringify(bad)).not.toContain('sekret');
@@ -45,7 +45,16 @@ describe('loadAppConfig (plan section 4)', () => {
     expect(p).toHaveLength(3);
   });
   it('treats empty values as unset', () => {
-    expect(loadAppConfig({ ...base, PORT: '', MONGODB_URI: '' }).port).toBe(3000);
+    expect(loadAppConfig({ ...base, PORT: '' }).port).toBe(3000);
+  });
+  it('requires its own database URI, with TLS in production (NFR-005)', () => {
+    expect(problems({ LOCATION_ENCRYPTION_KEY: KEY_HEX })).toEqual(['MONGODB_URI is required']);
+    expect(problems({ ...base, NODE_ENV: 'production' })).toEqual([
+      'MONGODB_URI must enable TLS (tls=true) in production (NFR-005)',
+    ]);
+    expect(problems({ ...base, NODE_ENV: 'production', MONGODB_URI: 'mongodb://db/x?tls=true&tlsCAFile=/ca' })).toEqual(
+      [],
+    );
   });
   it('rejects a bad dev flag', () => {
     expect(problems({ ...base, JUTHOOR_DEV_PARTICIPANT: 'yes' })).toHaveLength(1);

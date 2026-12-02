@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { getConnectionToken } from '@nestjs/mongoose';
+import { SERVICE_ENV, type ServiceEnv } from '../../common/config/service-env.module.js';
 import type { Connection } from 'mongoose';
 import { GridFsPhotoStorage } from './gridfs-photo-storage.js';
 import { PHOTO_STORAGE, type PhotoStorage } from './photo-storage.js';
@@ -16,8 +17,8 @@ export function createPhotoStorage(env: NodeJS.ProcessEnv, connection: Connectio
   providers: [
     {
       provide: PHOTO_STORAGE,
-      useFactory: (connection: Connection) => createPhotoStorage(process.env, connection),
-      inject: [getConnectionToken()],
+      useFactory: (env: ServiceEnv, connection: Connection) => createPhotoStorage(env, connection),
+      inject: [SERVICE_ENV, getConnectionToken()],
     },
   ],
   exports: [PHOTO_STORAGE],

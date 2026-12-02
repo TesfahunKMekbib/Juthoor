@@ -1,7 +1,11 @@
 import { GatewayConfigError, loadGatewayConfig } from './gateway-config.js';
 
 const KEY = 'gateway-signing-key-0123456789abcdef';
-const base = { ACTIVITY_SERVICE_URL: 'http://activity:3001', GATEWAY_SIGNING_KEY: KEY };
+const base = {
+  ACTIVITY_SERVICE_URL: 'http://activity:3001',
+  VERIFICATION_SERVICE_URL: 'http://verification:3002',
+  GATEWAY_SIGNING_KEY: KEY,
+};
 
 describe('gateway configuration (plan sections 3.1, 5, 5.1)', () => {
   it('uses the plan defaults', () => {
@@ -11,6 +15,7 @@ describe('gateway configuration (plan sections 3.1, 5, 5.1)', () => {
     // 6 files x 8 MB + 1 MB multipart overhead
     expect(c.maxBodyBytes).toBe(6 * 8 * 1024 * 1024 + 1024 * 1024);
     expect(c.activityServiceUrl.origin).toBe('http://activity:3001');
+    expect(c.verificationServiceUrl.origin).toBe('http://verification:3002');
     expect(c.upstreamCa).toBeUndefined();
     expect(c.upstreamTimeoutMs).toBe(30_000);
     expect(c.requestTimeoutMs).toBe(120_000);
@@ -60,12 +65,32 @@ describe('gateway configuration (plan sections 3.1, 5, 5.1)', () => {
     }
   });
 
+  it('refuses to disable rate limiting in production (M2, NFR-033) but allows it elsewhere', () => {
+    const prod = {
+      ...base,
+      NODE_ENV: 'production',
+      ACTIVITY_SERVICE_URL: 'https://activity:3001',
+      VERIFICATION_SERVICE_URL: 'https://verification:3002',
+    };
+    expect(() => loadGatewayConfig({ ...prod, RATE_LIMIT_ENABLED: 'false' })).toThrow(
+      /RATE_LIMIT_ENABLED must not be "false" in production/,
+    );
+    expect(loadGatewayConfig({ ...prod, RATE_LIMIT_ENABLED: 'true' }).rateLimit.enabled).toBe(true);
+    expect(loadGatewayConfig({ ...prod }).rateLimit.enabled).toBe(true);
+    expect(loadGatewayConfig({ ...base, NODE_ENV: 'development', RATE_LIMIT_ENABLED: 'false' }).rateLimit.enabled).toBe(
+      false,
+    );
+  });
+
   it('rejects a low-entropy signing key (L2)', () => {
     expect(() => loadGatewayConfig({ ...base, GATEWAY_SIGNING_KEY: 'ab'.repeat(20) })).toThrow(/too predictable/);
   });
 
   it('requires the upstream URL, and a valid one', () => {
     expect(() => loadGatewayConfig({ GATEWAY_SIGNING_KEY: KEY })).toThrow(/ACTIVITY_SERVICE_URL is required/);
+    expect(() =>
+      loadGatewayConfig({ GATEWAY_SIGNING_KEY: KEY, ACTIVITY_SERVICE_URL: base.ACTIVITY_SERVICE_URL }),
+    ).toThrow(/VERIFICATION_SERVICE_URL is required/);
     expect(() => loadGatewayConfig({ ...base, ACTIVITY_SERVICE_URL: 'not a url' })).toThrow(/valid URL/);
   });
 
@@ -73,6 +98,14 @@ describe('gateway configuration (plan sections 3.1, 5, 5.1)', () => {
     expect(() => loadGatewayConfig({ ...base, NODE_ENV: 'production' })).toThrow(/https in production/);
     expect(() =>
       loadGatewayConfig({ ...base, NODE_ENV: 'production', ACTIVITY_SERVICE_URL: 'https://activity:3001' }),
+    ).toThrow(/VERIFICATION_SERVICE_URL must be https in production/);
+    expect(() =>
+      loadGatewayConfig({
+        ...base,
+        NODE_ENV: 'production',
+        ACTIVITY_SERVICE_URL: 'https://activity:3001',
+        VERIFICATION_SERVICE_URL: 'https://verification:3002',
+      }),
     ).not.toThrow();
   });
 

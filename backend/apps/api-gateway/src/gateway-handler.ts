@@ -20,7 +20,7 @@ export interface AccessLogEntry {
 }
 
 export interface GatewayDeps {
-  config: Pick<GatewayConfig, 'activityServiceUrl' | 'signingKey' | 'maxBodyBytes'>;
+  config: Pick<GatewayConfig, 'activityServiceUrl' | 'verificationServiceUrl' | 'signingKey' | 'maxBodyBytes'>;
   /** How long a health result is reused (default 5 s), so unauthenticated polling cannot hammer the services. */
   healthCacheMs?: number;
   resolver: ParticipantResolver;
@@ -49,7 +49,13 @@ export function createGatewayHandler(deps: GatewayDeps) {
   const health = (): Promise<HealthReport> => {
     const now = clock();
     if (!healthCache || healthCache.until <= now) {
-      const pending = aggregateHealth([{ name: 'activity', url: deps.config.activityServiceUrl }], deps.probe);
+      const pending = aggregateHealth(
+        [
+          { name: 'activity', url: deps.config.activityServiceUrl },
+          { name: 'verification', url: deps.config.verificationServiceUrl },
+        ],
+        deps.probe,
+      );
       healthCache = { until: now + healthTtl, pending };
       pending.catch(() => (healthCache = undefined));
     }

@@ -1,10 +1,11 @@
 import { FieldCipher } from '../crypto/field-cipher.js';
+import { requireMongoUri } from './service-env.js';
 
 type Env = Record<string, string | undefined>;
 
 /**
  * Typed, validated process settings (plan section 4). Secrets are never echoed in errors.
- * AI_* and VERIFY_* are validated by parseAiConfig / parseVerificationConfig (called from main.ts).
+ * Used by activity-service. Its `PORT` is filled by `applyServiceDefaults` before this runs.
  */
 export interface AppConfig {
   nodeEnv: string;
@@ -87,10 +88,17 @@ export function loadAppConfig(env: Env): AppConfig {
   if (devFlag !== undefined && devFlag !== 'true' && devFlag !== 'false')
     problems.push('JUTHOOR_DEV_PARTICIPANT must be "true" or "false"');
 
+  let mongodbUri = '';
+  try {
+    mongodbUri = requireMongoUri(env);
+  } catch (e) {
+    problems.push((e as Error).message);
+  }
+
   const config: AppConfig = {
     nodeEnv: env.NODE_ENV ?? '',
     port: intIn(env, 'PORT', 3000, 1, 65535, problems),
-    mongodbUri: env.MONGODB_URI || 'mongodb://localhost:27017/juthoor',
+    mongodbUri,
     locationEncryptionKey,
     uploadMaxFileMb: intIn(env, 'UPLOAD_MAX_FILE_MB', 8, 1, 50, problems),
     uploadMaxFiles: intIn(env, 'UPLOAD_MAX_FILES', 6, 1, 20, problems),

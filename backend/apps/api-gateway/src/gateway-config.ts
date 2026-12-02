@@ -16,6 +16,8 @@ export interface GatewayConfig {
   nodeEnv: string;
   /** Fixed upstream; never derived from a request (SSRF, plan section 3). */
   activityServiceUrl: URL;
+  /** Fixed, used only for the aggregated `GET /api/health`; nothing is routed to it (plan section 3). */
+  verificationServiceUrl: URL;
   signingKey: string;
   rateLimit: RateLimitConfig;
   /** Content-Length cap for POST /api/activities (FR-021 limits + multipart overhead). */
@@ -56,20 +58,24 @@ export function loadGatewayConfig(env: Env, read: (path: string) => Buffer = (p)
   const problems: string[] = [];
   const production = (env['NODE_ENV'] ?? '').trim().toLowerCase() === 'production';
 
-  let activityServiceUrl = new URL('http://invalid.invalid');
-  const rawUrl = (env['ACTIVITY_SERVICE_URL'] ?? '').trim();
-  if (!rawUrl) problems.push('ACTIVITY_SERVICE_URL is required');
-  else {
-    try {
-      activityServiceUrl = new URL(rawUrl);
-      if (activityServiceUrl.protocol !== 'http:' && activityServiceUrl.protocol !== 'https:')
-        problems.push('ACTIVITY_SERVICE_URL must be an http(s) URL');
-      else if (production && activityServiceUrl.protocol !== 'https:')
-        problems.push('ACTIVITY_SERVICE_URL must be https in production (NFR-005)');
-    } catch {
-      problems.push('ACTIVITY_SERVICE_URL must be a valid URL');
+  const upstream = (name: string): URL => {
+    let url = new URL('http://invalid.invalid');
+    const raw = (env[name] ?? '').trim();
+    if (!raw) problems.push(`${name} is required`);
+    else {
+      try {
+        url = new URL(raw);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') problems.push(`${name} must be an http(s) URL`);
+        else if (production && url.protocol !== 'https:')
+          problems.push(`${name} must be https in production (NFR-005)`);
+      } catch {
+        problems.push(`${name} must be a valid URL`);
+      }
     }
-  }
+    return url;
+  };
+  const activityServiceUrl = upstream('ACTIVITY_SERVICE_URL');
+  const verificationServiceUrl = upstream('VERIFICATION_SERVICE_URL');
 
   let signingKey = '';
   try {
@@ -81,6 +87,7 @@ export function loadGatewayConfig(env: Env, read: (path: string) => Buffer = (p)
 
   const flag = (env['RATE_LIMIT_ENABLED'] ?? '').trim().toLowerCase();
   if (flag !== '' && flag !== 'true' && flag !== 'false') problems.push('RATE_LIMIT_ENABLED must be "true" or "false"');
+  if (production && flag === 'false') problems.push('RATE_LIMIT_ENABLED must not be "false" in production (NFR-033)');
   const rateLimit: RateLimitConfig = {
     enabled: flag !== 'false',
     participantPerMin: intVar(env, 'RATE_LIMIT_PARTICIPANT_PER_MIN', 120, 1, 1_000_000, problems),
@@ -111,6 +118,7 @@ export function loadGatewayConfig(env: Env, read: (path: string) => Buffer = (p)
     port,
     nodeEnv: env['NODE_ENV'] ?? '',
     activityServiceUrl,
+    verificationServiceUrl,
     signingKey,
     rateLimit,
     upstreamTimeoutMs,

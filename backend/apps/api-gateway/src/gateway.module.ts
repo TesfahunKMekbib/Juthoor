@@ -16,7 +16,7 @@ export class GatewayModule {
   static async forRoot(env: Record<string, string | undefined>, config?: GatewayConfig): Promise<DynamicModule> {
     let resolverModule: Type<unknown> | undefined;
     if (devParticipantMode(env) === 'enabled') {
-      resolverModule = (await import('../../../src/dev/dev-participant.module.js')).DevParticipantModule;
+      resolverModule = (await import('./dev/dev-participant.module.js')).DevParticipantModule;
     }
     return {
       module: GatewayModule,

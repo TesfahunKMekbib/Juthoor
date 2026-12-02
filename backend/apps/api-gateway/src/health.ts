@@ -22,10 +22,14 @@ export function httpHealthProbe(agent: http.Agent | https.Agent | undefined, tim
     new Promise<boolean>((resolve) => {
       const url = new URL('/health', target.url);
       const lib = url.protocol === 'https:' ? https : http;
-      const req = lib.request(url, { method: 'GET', agent, timeout: timeoutMs }, (res) => {
-        res.resume();
-        resolve((res.statusCode ?? 500) >= 200 && (res.statusCode ?? 500) < 300);
-      });
+      const req = lib.request(
+        url,
+        { method: 'GET', ...(agent && url.protocol === 'https:' ? { agent } : {}), timeout: timeoutMs },
+        (res) => {
+          res.resume();
+          resolve((res.statusCode ?? 500) >= 200 && (res.statusCode ?? 500) < 300);
+        },
+      );
       req.on('timeout', () => req.destroy());
       req.on('error', () => resolve(false));
       req.end();

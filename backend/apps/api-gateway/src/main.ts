@@ -1,8 +1,7 @@
+import { runService } from '../../../libs/common/http/run-service.js';
 import { createGatewayApp } from './gateway.bootstrap.js';
 
-async function bootstrap(): Promise<void> {
+void runService('api-gateway', async () => {
   const { app, config } = await createGatewayApp(process.env);
-  await app.listen(config.port);
-}
-
-void bootstrap();
+  return { app, port: config.port };
+});

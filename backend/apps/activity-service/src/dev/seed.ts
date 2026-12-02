@@ -1,9 +1,10 @@
-// DEVELOPMENT ONLY. `npm run seed:dev` upserts the activity types of FR-007 so the demo has a catalogue.
+// DEVELOPMENT ONLY (activity-service owns the catalogue, plan section 2). `npm run seed:dev` upserts the activity types of FR-007 so the demo has a catalogue.
 // No admin catalogue exists yet (FR-007/008 out of scope); values are configuration drafted for owner review (Q-E5).
 // No participants collection is needed: the dev participant has no user document (ADR-0010).
 import { fileURLToPath } from 'node:url';
 import mongoose, { type Model } from 'mongoose';
-import { ActivityType, ActivityTypeSchema } from '../../apps/activity-service/src/activity/activity-type.schema.js';
+import { applyServiceDefaults, requireMongoUri } from '../../../../libs/common/config/service-env.js';
+import { ActivityType, ActivityTypeSchema } from '../activity/activity-type.schema.js';
 
 type SeedType = Pick<
   ActivityType,
@@ -185,7 +186,8 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/juthoor');
+  applyServiceDefaults(process.env, 'activity-service'); // development: MONGODB_URI defaults to juthoor_activity
+  await mongoose.connect(requireMongoUri(process.env));
   try {
     const model = mongoose.model(ActivityType.name, ActivityTypeSchema);
     console.warn(`Seeded ${await seedActivityTypes(model)} activity types.`);

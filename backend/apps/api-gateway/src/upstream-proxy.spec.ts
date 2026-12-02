@@ -131,6 +131,14 @@ describe('upstream proxy (plan section 3)', () => {
     const ca = Buffer.from('CA');
     expect(upstreamAgent({ activityServiceUrl: new URL('http://a:1'), upstreamCa: ca })).toBeUndefined();
     expect(upstreamAgent({ activityServiceUrl: new URL('https://a:1') })).toBeUndefined();
+    // the health-only verification URL alone can need the CA too
+    expect(
+      upstreamAgent({
+        activityServiceUrl: new URL('http://a:1'),
+        verificationServiceUrl: new URL('https://v:1'),
+        upstreamCa: ca,
+      }),
+    ).toBeDefined();
     const agent = upstreamAgent({ activityServiceUrl: new URL('https://a:1'), upstreamCa: ca });
     expect(agent?.options).toMatchObject({ ca, minVersion: 'TLSv1.2', rejectUnauthorized: true });
   });

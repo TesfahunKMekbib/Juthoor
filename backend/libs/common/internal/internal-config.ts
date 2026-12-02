@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { isLowEntropyKey } from './key-strength.js';
 import { MIN_SERVICE_KEY_LENGTH } from './service-key.guard.js';
 
@@ -12,40 +11,31 @@ export class InternalConfigError extends Error {
 }
 
 const isProduction = (env: Env) => (env['NODE_ENV'] ?? '').trim().toLowerCase() === 'production';
-let ephemeralKey: string | undefined;
 
 /**
- * INTERNAL_SERVICE_KEY (plan section 7). A set key must be >= 32 chars (a weak key is never silently replaced).
- * When unset (in any environment, production included) one random key per process is used, shared by the services of
- * the transitional single process: nothing outside the process can know it, so it cannot be used from outside. Once ACTIVITY_SERVICE_URL points
- * at a separate service in production, an explicit key is required. T8 makes it required for every service.
+ * INTERNAL_SERVICE_KEY (plan section 7): required by activity-service (verifies it) and verification-service (sends
+ * it), in every environment. Separate processes cannot share a generated key, so there is no fallback. It must be
+ * at least 32 characters and not guessable; the message never contains the value.
  */
 export function resolveInternalServiceKey(env: Env): string {
   const key = (env['INTERNAL_SERVICE_KEY'] ?? '').trim();
-  if (key) {
-    if (key.length < MIN_SERVICE_KEY_LENGTH) {
-      throw new InternalConfigError(`INTERNAL_SERVICE_KEY must be at least ${MIN_SERVICE_KEY_LENGTH} characters.`);
-    }
-    if (isLowEntropyKey(key)) {
-      throw new InternalConfigError('INTERNAL_SERVICE_KEY is too predictable; use a random value.');
-    }
-    return key;
+  if (!key) throw new InternalConfigError('INTERNAL_SERVICE_KEY is required.');
+  if (key.length < MIN_SERVICE_KEY_LENGTH) {
+    throw new InternalConfigError(`INTERNAL_SERVICE_KEY must be at least ${MIN_SERVICE_KEY_LENGTH} characters.`);
   }
-  if (isProduction(env) && (env['ACTIVITY_SERVICE_URL'] ?? '').trim()) {
-    throw new InternalConfigError('INTERNAL_SERVICE_KEY is required when ACTIVITY_SERVICE_URL is set in production.');
+  if (isLowEntropyKey(key)) {
+    throw new InternalConfigError('INTERNAL_SERVICE_KEY is too predictable; use a random value.');
   }
-  ephemeralKey ??= randomBytes(32).toString('hex');
-  return ephemeralKey;
+  return key;
 }
 
 /**
- * ACTIVITY_SERVICE_URL for verification-service. Returns null when unset, in every environment: the caller then uses
- * its own loopback address (transitional single process, until T8 splits the processes; the caller warns in production). When set, http or https is accepted and
- * production requires https (NFR-005).
+ * ACTIVITY_SERVICE_URL for verification-service: required (it calls the internal API of the separate activity-service).
+ * http or https is accepted; production requires https (NFR-005). Trailing slashes are removed.
  */
-export function resolveActivityServiceUrl(env: Env): string | null {
+export function resolveActivityServiceUrl(env: Env): string {
   const raw = (env['ACTIVITY_SERVICE_URL'] ?? '').trim();
-  if (!raw) return null;
+  if (!raw) throw new InternalConfigError('ACTIVITY_SERVICE_URL is required.');
   let url: URL;
   try {
     url = new URL(raw);

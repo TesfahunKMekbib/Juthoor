@@ -34,6 +34,7 @@ async function start(
     healthCacheMs: 0,
     config: {
       activityServiceUrl: new URL('http://activity:3001'),
+      verificationServiceUrl: new URL('http://verification:3002'),
       signingKey: KEY,
       maxBodyBytes: over.maxBodyBytes ?? 1000,
     },
@@ -184,7 +185,12 @@ describe('gateway handler (plan section 3)', () => {
     let now = 1000;
     let probes = 0;
     const handler = createGatewayHandler({
-      config: { activityServiceUrl: new URL('http://a:1'), signingKey: KEY, maxBodyBytes: 1 },
+      config: {
+        activityServiceUrl: new URL('http://a:1'),
+        verificationServiceUrl: new URL('http://v:1'),
+        signingKey: KEY,
+        maxBodyBytes: 1,
+      },
       resolver: { resolve: () => null },
       limiter: new RateLimiter({ enabled: false, participantPerMin: 1, submitPerMin: 1, anonIpPerMin: 1 }),
       proxy: () => undefined,
@@ -201,10 +207,10 @@ describe('gateway handler (plan section 3)', () => {
     try {
       await fetch(`${base}/api/health`);
       await fetch(`${base}/api/health`);
-      expect(probes).toBe(1);
+      expect(probes).toBe(2); // one probe per service (activity, verification), not per request
       now += 5001;
       await fetch(`${base}/api/health`);
-      expect(probes).toBe(2);
+      expect(probes).toBe(4);
     } finally {
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));
@@ -250,11 +256,11 @@ describe('gateway handler (plan section 3)', () => {
     h = await start({ resolver: { resolve: () => null }, probe: async () => up });
     let res = await fetch(`${h.base}/api/health`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: 'ok', services: { activity: 'up' } });
+    expect(await res.json()).toEqual({ status: 'ok', services: { activity: 'up', verification: 'up' } });
     up = false;
     res = await fetch(`${h.base}/api/health`);
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ status: 'degraded', services: { activity: 'down' } });
+    expect(await res.json()).toEqual({ status: 'degraded', services: { activity: 'down', verification: 'down' } });
   });
 
   it('logs method, route template, status, latency and request id only', async () => {

@@ -23,9 +23,10 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
-    // ADR-0010: nothing outside src/dev may import the development participant.
+    // ADR-0010: no static import of an apps/*/src/dev folder; only gateway.bootstrap.ts and gateway.module.ts load the
+    // dev participant, dynamically (`import()` is not covered by this rule).
     files: ['**/*.ts'],
-    ignores: ['src/dev/**', 'src/app.module.ts'],
+    ignores: ['apps/*/src/dev/**'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -34,7 +35,7 @@ export default tseslint.config(
             {
               group: ['**/dev/**', '**/dev'],
               message:
-                'src/dev is development-only (ADR-0010): no static imports; only app.module.ts and the gateway module load it, dynamically.',
+                'apps/*/src/dev is development-only (ADR-0010): no static imports; only the gateway loads it, dynamically.',
             },
           ],
         },
@@ -53,8 +54,22 @@ export default tseslint.config(
         'error',
         {
           patterns: [
-            { group: ['**/dev/**', '**/dev'], message: 'src/dev is development-only (ADR-0010).' },
+            { group: ['**/dev/**', '**/dev'], message: 'apps/*/src/dev is development-only (ADR-0010).' },
             { group: ['**/verification-service/**'], message: 'activity-service must not import verification-service (ADR-0013).' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['apps/api-gateway/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['**/dev/**', '**/dev'], message: 'apps/*/src/dev is development-only (ADR-0010).' },
+            { group: ['**/activity-service/**', '**/verification-service/**'], message: 'api-gateway talks to the services over HTTP only (ADR-0013).' },
           ],
         },
       ],
@@ -67,7 +82,7 @@ export default tseslint.config(
         'error',
         {
           patterns: [
-            { group: ['**/dev/**', '**/dev'], message: 'src/dev is development-only (ADR-0010).' },
+            { group: ['**/dev/**', '**/dev'], message: 'apps/*/src/dev is development-only (ADR-0010).' },
             { group: ['**/activity-service/**'], message: 'verification-service must not import activity-service (ADR-0013).' },
           ],
         },

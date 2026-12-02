@@ -9,3 +9,4 @@ export * from './outbox.js';
 export * from './outbox-config.js';
 export * from './outbox-entry.schema.js';
 export * from './outbox-relay.lifecycle.js';
+export * from './standalone-broker.js';

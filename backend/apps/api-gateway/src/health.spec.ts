@@ -1,3 +1,4 @@
+import https from 'node:https';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { aggregateHealth, httpHealthProbe, type HealthTarget } from './health.js';
@@ -55,5 +56,10 @@ describe('httpHealthProbe', () => {
     expect(await probe(target('a', bad))).toBe(false);
     expect(await probe(target('a', hang))).toBe(false);
     expect(await probe(target('a', 'http://127.0.0.1:1'))).toBe(false);
+  });
+
+  it('applies the https agent to https targets only, so a mixed http/https setup still probes', async () => {
+    const ok = await serve((_req, res) => res.end('{}'));
+    expect(await httpHealthProbe(new https.Agent(), 500)(target('a', ok))).toBe(true);
   });
 });

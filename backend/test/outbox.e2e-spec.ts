@@ -1,39 +1,24 @@
 // T4a e2e (arch-microservices plan section 2, steps 2 and 5; section 7): outbox, order-insensitive consumers and the
-// internal API, against a throwaway MongoDB. VERIFY_WORKER=off, so the test plays verification-service by publishing
-// its events on the in-process bus.
-import type { INestApplication } from '@nestjs/common';
-import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
-import mongoose, { type Connection, Types } from 'mongoose';
+// internal API of the separate activity-service, through the gateway (plan T8), on throwaway MongoDB databases.
+// VERIFY_WORKER=off, so the test plays verification-service by publishing its events on the shared in-memory bus.
+import { Types } from 'mongoose';
 import { pendingFilter } from '../libs/messaging/index.js';
 import {
-  boot,
-  DB_NAME,
+  bootStack,
   getJson,
   type Json,
-  KEY,
   makeJpeg,
-  MONGODB_URI,
   postActivity,
-  setEnv,
+  SERVICE_KEY,
+  type Stack,
+  typeIdOf,
   uniq,
-  urlOf,
   waitFor,
 } from './helpers/e2e.js';
 
-const SERVICE_KEY = 'e2e-internal-service-key-0123456789abcdef';
-const restore = setEnv({
-  UPLOAD_MAX_FILE_MB: '1',
-  UPLOAD_MAX_FILES: '6',
-  LOCATION_ENCRYPTION_KEY: KEY,
-  AI_PROVIDER: 'mock',
-  VERIFY_WORKER: 'off',
-  OUTBOX_POLL_MS: '50',
-  INTERNAL_SERVICE_KEY: SERVICE_KEY,
-});
-
-let app: INestApplication;
-let base: string;
-let conn: Connection;
+let stack: Stack;
+let base: string; // gateway
+let activityUrl: string;
 let jpeg: Buffer;
 let typeId = '';
 
@@ -51,7 +36,7 @@ const submit = async () => {
   expect(r.status).toBe(201);
   return r.body.id as string;
 };
-const doc = (id: string) => conn.collection('activities').findOne({ _id: new Types.ObjectId(id) });
+const doc = (id: string) => stack.activityConn.collection('activities').findOne({ _id: new Types.ObjectId(id) });
 /** Waits until every outbox entry of the activity is published: the relay is idle, so state assertions are final. */
 const drained = (id: string) =>
   waitFor(
@@ -63,12 +48,11 @@ const drained = (id: string) =>
   );
 const status = async (id: string) => (await getJson(base, `/activities/${id}`)).body as Json;
 const internal = (path: string, key: string | null = SERVICE_KEY) =>
-  fetch(`${base}internal/v1/activities/${path}`, { headers: key ? { 'x-juthoor-service-key': key } : {} });
+  fetch(`${activityUrl}internal/v1/activities/${path}`, { headers: key ? { 'x-juthoor-service-key': key } : {} });
 
 const decided = async (id: string, st: 'accepted' | 'rejected', reasonCode: string | null) => {
   const { createEnvelope } = await import('../libs/contracts/index.js');
-  const { EventBus } = await import('../libs/messaging/index.js');
-  await app.get(EventBus).publish(
+  await stack.bus.publish(
     createEnvelope('VerificationDecided', id, 'verification-service', {
       status: st,
       reasonCode,
@@ -78,45 +62,27 @@ const decided = async (id: string, st: 'accepted' | 'rejected', reasonCode: stri
 };
 const deferred = async (id: string, attempt: number, reasonCode: string) => {
   const { createEnvelope } = await import('../libs/contracts/index.js');
-  const { EventBus } = await import('../libs/messaging/index.js');
-  await app
-    .get(EventBus)
-    .publish(
-      createEnvelope(
-        'VerificationDeferred',
-        id,
-        'verification-service',
-        { reasonCode, attempt },
-        { eventIdSuffix: attempt },
-      ),
-    );
+  await stack.bus.publish(
+    createEnvelope(
+      'VerificationDeferred',
+      id,
+      'verification-service',
+      { reasonCode, attempt },
+      { eventIdSuffix: attempt },
+    ),
+  );
 };
 
 beforeAll(async () => {
   jpeg = await makeJpeg();
-  app = await boot({
-    NODE_ENV: 'development',
-    JUTHOOR_DEV_PARTICIPANT: 'true',
-    LOCATION_ENCRYPTION_KEY: KEY,
-    MONGODB_URI,
-  });
-  conn = app.get<Connection>(getConnectionToken());
-  base = urlOf(app);
-  const { seedActivityTypes } = await import('../src/dev/seed.js');
-  await seedActivityTypes(app.get(getModelToken('ActivityType')));
-  typeId = String((await conn.collection('activityTypes').findOne({ code: 'TREE_PLANTING' }))!._id);
+  stack = await bootStack({ processEnv: { VERIFY_WORKER: 'off' } });
+  base = stack.gw;
+  activityUrl = stack.activityUrl;
+  typeId = await typeIdOf(stack, 'TREE_PLANTING');
 }, 60_000);
 
 afterAll(async () => {
-  await app?.close();
-  restore();
-  expect(DB_NAME).toMatch(/^juthoor_e2e_[0-9a-f]{12}$/);
-  const c = await mongoose.createConnection(MONGODB_URI).asPromise();
-  try {
-    await c.dropDatabase();
-  } finally {
-    await c.close();
-  }
+  await stack?.close();
 });
 
 describe('activity outbox (FR-015, FR-028)', () => {
@@ -136,17 +102,19 @@ describe('activity outbox (FR-015, FR-028)', () => {
   });
 
   it('has a partial index on unpublished entries only', async () => {
-    const idx = (await conn.collection('activities').indexes()).find((i) => 'outbox.publishedAt' in (i.key as object));
+    const idx = (await stack.activityConn.collection('activities').indexes()).find(
+      (i) => 'outbox.publishedAt' in (i.key as object),
+    );
     expect(idx).toBeDefined();
     expect(idx!.partialFilterExpression).toEqual({ 'outbox.publishedAt': { $type: 'null' } });
-    const jobs = (await conn.collection('verificationJobs').indexes()).find(
+    const jobs = (await stack.verificationConn.collection('verificationJobs').indexes()).find(
       (i) => 'outbox.publishedAt' in (i.key as object),
     );
     expect(jobs?.partialFilterExpression).toEqual({ 'outbox.publishedAt': { $type: 'null' } });
   });
 
   it('uses the partial index for the relay poll', async () => {
-    const plan = await conn.collection('activities').find(pendingFilter(new Date())).explain();
+    const plan = await stack.activityConn.collection('activities').find(pendingFilter(new Date())).explain();
     expect(JSON.stringify(plan.queryPlanner.winningPlan)).toContain('IXSCAN');
   });
 });
@@ -244,10 +212,9 @@ describe('delivery guarantees (review fixes)', () => {
   });
 
   it('a subscriber failure keeps the entry unsent and the relay redelivers it (no lost event)', async () => {
-    const { EventBus } = await import('../libs/messaging/index.js');
     const seen: string[] = [];
     let failures = 1;
-    const off = app.get(EventBus).subscribe('ActivitySubmitted', (e) => {
+    const off = stack.bus.subscribe('ActivitySubmitted', (e) => {
       seen.push(e.activityId);
       if (failures-- > 0) throw new Error('consumer down');
     });
@@ -265,8 +232,10 @@ describe('delivery guarantees (review fixes)', () => {
     const { ActivitiesService } = await import('../apps/activity-service/src/activity/activities.service.js');
     const id = await submit();
     await drained(id);
-    await conn.collection('activities').updateOne({ _id: new Types.ObjectId(id) }, { $unset: { outbox: '' } });
-    const svc = app.get(ActivitiesService);
+    await stack.activityConn
+      .collection('activities')
+      .updateOne({ _id: new Types.ObjectId(id) }, { $unset: { outbox: '' } });
+    const svc = stack.activity.get(ActivitiesService);
     expect(await svc.backfillSubmittedEvents()).toBeGreaterThanOrEqual(1);
     const a = await doc(id);
     expect(a!.outbox).toHaveLength(1);
@@ -285,7 +254,7 @@ describe('internal API /internal/v1 (plan step 3, section 7; NFR-004-008, NFR-03
       expect(r.status).toBe(401);
       expect(await r.json()).toMatchObject({ code: 'auth.serviceKeyInvalid' });
     }
-    const asParticipant = await fetch(`${base}internal/v1/activities/${id}/verification-subject`, {
+    const asParticipant = await fetch(`${activityUrl}internal/v1/activities/${id}/verification-subject`, {
       headers: { 'X-Juthoor-Dev-Participant': 'true', authorization: `Bearer ${SERVICE_KEY.slice(1)}` },
     });
     expect(asParticipant.status).toBe(401);
@@ -293,7 +262,7 @@ describe('internal API /internal/v1 (plan step 3, section 7; NFR-004-008, NFR-03
 
   it('is not reachable under the participant /api prefix', async () => {
     const id = await submit();
-    const r = await fetch(`${base}api/internal/v1/activities/${id}/verification-subject`, {
+    const r = await fetch(`${activityUrl}api/internal/v1/activities/${id}/verification-subject`, {
       headers: { 'x-juthoor-service-key': SERVICE_KEY },
     });
     expect(r.status).toBe(404);

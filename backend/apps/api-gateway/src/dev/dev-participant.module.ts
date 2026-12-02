@@ -1,8 +1,8 @@
-// DEVELOPMENT ONLY (ADR-0010). Only src/app.module.ts may import this file, and only when
-// NODE_ENV=development and JUTHOOR_DEV_PARTICIPANT=true. The production image deletes dist/src/dev.
+// DEVELOPMENT ONLY (ADR-0010). Only gateway.module.ts may import this file (dynamically), and only when
+// NODE_ENV=development and JUTHOOR_DEV_PARTICIPANT=true. `npm run build:prod` deletes every apps/*/src/dev folder.
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { Logger } from '@nestjs/common';
-import { PARTICIPANT_RESOLVER } from '../../libs/common/identity/participant.js';
+import { PARTICIPANT_RESOLVER } from '../../../../libs/common/identity/participant.js';
 import { DEV_PARTICIPANT_ID, DevParticipantResolver, devParticipantHeader } from './dev-participant.js';
 
 @Module({

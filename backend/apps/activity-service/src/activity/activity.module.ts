@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { SERVICE_ENV, type ServiceEnv } from '../../../../libs/common/config/service-env.module.js';
 import { resolveInternalServiceKey } from '../../../../libs/common/internal/internal-config.js';
 import { INTERNAL_SERVICE_KEY, ServiceKeyGuard } from '../../../../libs/common/internal/service-key.guard.js';
 import { EventBus, OutboxRelay, OutboxRelayLifecycle, parseOutboxConfig } from '../../../../libs/messaging/index.js';
@@ -33,15 +34,23 @@ import { VerificationConsumer } from './verification-consumer.js';
     ActivitiesService,
     ActivityTypesService,
     // One place turns the configured key (hex or base64) into the cipher (NFR-004).
-    { provide: LOCATION_CIPHER, useFactory: () => createLocationCipher(process.env.LOCATION_ENCRYPTION_KEY) },
+    {
+      provide: LOCATION_CIPHER,
+      useFactory: (env: ServiceEnv) => createLocationCipher(env['LOCATION_ENCRYPTION_KEY']),
+      inject: [SERVICE_ENV],
+    },
     // Service key for /internal/** (plan section 7); invalid or missing-in-production fails the boot.
-    { provide: INTERNAL_SERVICE_KEY, useFactory: () => resolveInternalServiceKey(process.env) },
+    {
+      provide: INTERNAL_SERVICE_KEY,
+      useFactory: (env: ServiceEnv) => resolveInternalServiceKey(env),
+      inject: [SERVICE_ENV],
+    },
     ServiceKeyGuard,
     ActivityOutboxStore,
     {
       provide: OutboxRelayLifecycle,
-      useFactory: (store: ActivityOutboxStore, bus: EventBus) => {
-        const cfg = parseOutboxConfig(process.env);
+      useFactory: (store: ActivityOutboxStore, bus: EventBus, env: ServiceEnv) => {
+        const cfg = parseOutboxConfig(env);
         return new OutboxRelayLifecycle(
           new OutboxRelay(store, bus, {
             pollMs: cfg.pollMs,
@@ -51,7 +60,7 @@ import { VerificationConsumer } from './verification-consumer.js';
           }),
         );
       },
-      inject: [ActivityOutboxStore, EventBus],
+      inject: [ActivityOutboxStore, EventBus, SERVICE_ENV],
     },
     {
       provide: OutboxBackfill,

@@ -6,6 +6,28 @@ import type { GatewayConfig } from './gateway-config.js';
 import { sendError } from './http-reply.js';
 import { TOO_LARGE } from './request-checks.js';
 
+const DISCARD_GRACE_MS = 1000;
+const DISCARD_MAX_BYTES = 4 * 1024 * 1024;
+
+/** After the 413: read and drop the rest of the body for at most 1 s / 4 MiB, then close the socket (bounded cost). */
+function discardThenClose(req: http.IncomingMessage): void {
+  let dropped = 0;
+  const close = () => req.socket.destroy();
+  const timer = setTimeout(close, DISCARD_GRACE_MS);
+  timer.unref();
+  const done = () => {
+    clearTimeout(timer);
+    close();
+  };
+  req.on('data', (chunk: Buffer) => {
+    dropped += chunk.length;
+    if (dropped > DISCARD_MAX_BYTES) done();
+  });
+  req.once('end', done);
+  req.once('close', () => clearTimeout(timer));
+  req.resume();
+}
+
 export interface ProxyOptions {
   /** Abort with 413 once more than this many body bytes arrive (requests without a Content-Length). */
   maxBodyBytes?: number;
@@ -19,11 +41,17 @@ export type ProxyHandler = (
 type ProxyConfig = Pick<GatewayConfig, 'activityServiceUrl' | 'upstreamCa'> &
   Partial<Pick<GatewayConfig, 'upstreamTimeoutMs' | 'requestTimeoutMs'>>;
 
-/** HTTPS upstream agent with the dev CA (T13, NFR-005); hostname verification stays on. */
+/**
+ * HTTPS upstream agent with the dev CA (T13, NFR-005); hostname verification stays on. Created when the activity
+ * service or the health-only verification service URL is https; callers apply it to https targets only.
+ */
 export function upstreamAgent(
-  config: Pick<GatewayConfig, 'activityServiceUrl' | 'upstreamCa'>,
+  config: Pick<GatewayConfig, 'activityServiceUrl' | 'upstreamCa'> &
+    Partial<Pick<GatewayConfig, 'verificationServiceUrl'>>,
 ): https.Agent | undefined {
-  if (config.activityServiceUrl.protocol !== 'https:' || !config.upstreamCa) return undefined;
+  const anyHttps =
+    config.activityServiceUrl.protocol === 'https:' || config.verificationServiceUrl?.protocol === 'https:';
+  if (!anyHttps || !config.upstreamCa) return undefined;
   return new https.Agent(clientAgentOptions({ ca: config.upstreamCa }));
 }
 
@@ -34,7 +62,7 @@ export function upstreamAgent(
  * `service.unavailable`; an upstream that does not answer within UPSTREAM_TIMEOUT_MS gives 504 `service.timeout`.
  */
 export function createUpstreamProxy(config: ProxyConfig): ProxyHandler {
-  const agent = upstreamAgent(config);
+  const agent = config.activityServiceUrl.protocol === 'https:' ? upstreamAgent(config) : undefined;
   const limits = new WeakMap<http.IncomingMessage, number>();
   const timedOut = new WeakSet<http.IncomingMessage>();
   const tooLarge = new WeakSet<http.IncomingMessage>();
@@ -57,9 +85,13 @@ export function createUpstreamProxy(config: ProxyConfig): ProxyHandler {
           if (seen <= max || tooLarge.has(req)) return;
           tooLarge.add(req);
           proxyReq.destroy();
+          req.unpipe();
           if (!res.headersSent) {
-            res.once('finish', () => req.socket.destroy());
-            sendError(res, TOO_LARGE.status, TOO_LARGE.code, TOO_LARGE.message, { Connection: 'close' });
+            // Answer first, then discard (never buffer or forward) what the client is still sending for a short, bounded
+            // time. Closing at once with unread request data makes the OS reset the connection, which can destroy the
+            // 413 before the client reads it (flaky under load); no `Connection: close` for the same reason.
+            res.once('finish', () => discardThenClose(req));
+            sendError(res, TOO_LARGE.status, TOO_LARGE.code, TOO_LARGE.message);
           }
         });
       },

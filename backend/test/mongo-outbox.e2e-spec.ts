@@ -55,9 +55,13 @@ beforeEach(async () => {
   clock.t = Date.parse('2026-12-01T10:00:00Z');
 });
 afterAll(async () => {
+  // Always drop this file's own random database, even when a test or the setup failed.
+  try {
+    await conn?.dropDatabase();
+  } finally {
+    await conn?.close();
+  }
   expect(DB_NAME).toMatch(/^juthoor_e2e_[0-9a-f]{12}$/);
-  await conn.dropDatabase();
-  await conn.close();
 });
 
 describe('MongoOutboxStore on a real MongoDB', () => {

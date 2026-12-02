@@ -1,9 +1,7 @@
-// T6 e2e (plan arch-microservices section 3): the api-gateway in front of the existing single-process app, which
-// accepts only gateway-signed identities (GATEWAY_SIGNING_KEY). Real HTTP end to end on a throwaway MongoDB.
+// T6/T8 e2e (plan arch-microservices section 3 and 6): the api-gateway in front of the separate activity-service and
+// verification-service (three Nest apps in this process, own throwaway databases, shared in-memory bus). The activity
+// service accepts only gateway-signed identities (GATEWAY_SIGNING_KEY). Real HTTP end to end.
 import { randomUUID } from 'node:crypto';
-import type { INestApplication } from '@nestjs/common';
-import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
-import mongoose, { type Connection } from 'mongoose';
 import type { ParticipantResolver } from '../libs/common/identity/participant.js';
 import {
   PARTICIPANT_HEADER,
@@ -12,47 +10,16 @@ import {
   signIdentity,
   TIMESTAMP_HEADER,
 } from '../libs/common/identity/gateway-signing.js';
-import { boot, DB_NAME, type Json, KEY, makeJpeg, MONGODB_URI, setEnv, uniq, urlOf, waitFor } from './helpers/e2e.js';
+import { bootStack, type Json, makeJpeg, SIGNING_KEY, type Stack, typeIdOf, uniq, waitFor } from './helpers/e2e.js';
 
-const SIGNING_KEY = 'gateway-e2e-signing-key-0123456789abcdef';
-const restoreBase = setEnv({
-  UPLOAD_MAX_FILE_MB: '1',
-  UPLOAD_MAX_FILES: '6',
-  LOCATION_ENCRYPTION_KEY: KEY,
-  OUTBOX_POLL_MS: '50',
-  AI_PROVIDER: 'mock',
-  AI_MOCK_MODE: 'fixed',
-  VERIFY_WORKER: 'on',
-  VERIFY_POLL_MS: '100',
-});
-
-const gatewayEnv = (service: string, over: Record<string, string | undefined> = {}) => ({
-  NODE_ENV: 'development',
-  JUTHOOR_DEV_PARTICIPANT: 'true',
-  GATEWAY_SIGNING_KEY: SIGNING_KEY,
-  ACTIVITY_SERVICE_URL: service,
-  UPLOAD_MAX_FILE_MB: '1',
-  UPLOAD_MAX_FILES: '6',
-  ...over,
-});
-
-let service: INestApplication;
-let serviceUrl = ''; // with trailing slash
-let gateway: INestApplication;
+let stack: Stack;
 let gw = '';
-const extra: INestApplication[] = [];
+let serviceUrl = ''; // activity-service, with trailing slash
 let jpeg: Buffer;
 let treeTypeId = '';
 
-async function startGateway(
-  env: Record<string, string | undefined>,
-  resolver?: ParticipantResolver,
-): Promise<{ app: INestApplication; base: string }> {
-  const { createGatewayApp } = await import('../apps/api-gateway/src/gateway.bootstrap.js');
-  const { app } = await createGatewayApp(env, { logger: false, ...(resolver ? { resolver } : {}) });
-  await app.listen(0, '127.0.0.1');
-  return { app, base: urlOf(app) };
-}
+const startGateway = (over?: Record<string, string | undefined>, resolver?: ParticipantResolver) =>
+  stack.startGateway(over, resolver);
 
 const data = () => ({
   activityTypeId: treeTypeId,
@@ -90,36 +57,14 @@ const signedHeaders = (over: Record<string, string> = {}, now = Date.now(), meth
 
 beforeAll(async () => {
   jpeg = await makeJpeg();
-  service = await boot({
-    NODE_ENV: 'development',
-    JUTHOOR_DEV_PARTICIPANT: 'true', // signing wins: the service ignores the dev participant when a key is set
-    GATEWAY_SIGNING_KEY: SIGNING_KEY,
-    LOCATION_ENCRYPTION_KEY: KEY,
-    MONGODB_URI,
-  });
-  serviceUrl = urlOf(service);
-  const { seedActivityTypes } = await import('../src/dev/seed.js');
-  await seedActivityTypes(service.get(getModelToken('ActivityType')));
-  const tree = await service
-    .get<Connection>(getConnectionToken())
-    .collection('activityTypes')
-    .findOne({ code: 'TREE_PLANTING' });
-  treeTypeId = String(tree!._id);
-  ({ app: gateway, base: gw } = await startGateway(gatewayEnv(serviceUrl.replace(/\/$/, ''))));
+  stack = await bootStack({ processEnv: { AI_MOCK_MODE: 'fixed', VERIFY_WORKER: 'on', VERIFY_POLL_MS: '100' } });
+  gw = stack.gw;
+  serviceUrl = stack.activityUrl;
+  treeTypeId = await typeIdOf(stack, 'TREE_PLANTING');
 }, 60_000);
 
 afterAll(async () => {
-  for (const a of extra) await a.close();
-  await gateway?.close();
-  await service?.close();
-  restoreBase();
-  expect(DB_NAME).toMatch(/^juthoor_e2e_[0-9a-f]{12}$/);
-  const c = await mongoose.createConnection(MONGODB_URI).asPromise();
-  try {
-    await c.dropDatabase();
-  } finally {
-    await c.close();
-  }
+  await stack?.close();
 });
 
 describe('through the gateway', () => {
@@ -173,8 +118,7 @@ describe('through the gateway', () => {
         return typeof id === 'string' ? { participantId: id } : null;
       },
     };
-    const { app, base } = await startGateway(gatewayEnv(serviceUrl.replace(/\/$/, '')), resolver);
-    extra.push(app);
+    const { base } = await startGateway({}, resolver);
     const as = (id: string, h: Record<string, string> = {}) => ({ 'x-test-participant': id, ...h });
 
     const created = await fetch(`${base}api/activities`, {
@@ -246,14 +190,12 @@ describe('through the gateway', () => {
   });
 
   it('keys the anonymous rate limit by the socket address, not by X-Forwarded-For', async () => {
-    const anon = await startGateway(
-      gatewayEnv(serviceUrl.replace(/\/$/, ''), {
-        NODE_ENV: 'test',
-        JUTHOOR_DEV_PARTICIPANT: undefined,
-        RATE_LIMIT_ANON_IP_PER_MIN: '3',
-      }),
-    );
-    extra.push(anon.app);
+    const anon = await startGateway({
+      NODE_ENV: 'test',
+      JUTHOOR_DEV_PARTICIPANT: undefined,
+      RATE_LIMIT_ENABLED: 'true',
+      RATE_LIMIT_ANON_IP_PER_MIN: '3',
+    });
     for (let i = 0; i < 3; i++) {
       const r = await fetch(`${anon.base}api/activity-types`, { headers: { 'x-forwarded-for': `10.0.0.${i}` } });
       expect(r.status).toBe(200);
@@ -273,8 +215,7 @@ describe('through the gateway', () => {
     });
     await new Promise<void>((r) => sink.listen(0, '127.0.0.1', r));
     const sinkPort = (sink.address() as { port: number }).port;
-    const { app, base } = await startGateway(gatewayEnv(`http://127.0.0.1:${sinkPort}`));
-    extra.push(app);
+    const { base } = await startGateway({ ACTIVITY_SERVICE_URL: `http://127.0.0.1:${sinkPort}` });
     try {
       const chunk = new Uint8Array(512 * 1024);
       let sent = 0;
@@ -333,23 +274,25 @@ describe('through the gateway', () => {
   it('serves aggregated health, and 503 service.unavailable when the service is down', async () => {
     const ok = await fetch(`${gw}api/health`);
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ status: 'ok', services: { activity: 'up' } });
+    expect(await ok.json()).toEqual({ status: 'ok', services: { activity: 'up', verification: 'up' } });
 
-    const down = await startGateway(gatewayEnv('http://127.0.0.1:1'));
-    extra.push(down.app);
+    const down = await startGateway({
+      ACTIVITY_SERVICE_URL: 'http://127.0.0.1:1',
+      VERIFICATION_SERVICE_URL: 'http://127.0.0.1:1',
+    });
     const health = await fetch(`${down.base}api/health`);
     expect(health.status).toBe(503);
-    expect(await health.json()).toEqual({ status: 'degraded', services: { activity: 'down' } });
+    expect(await health.json()).toEqual({
+      status: 'degraded',
+      services: { activity: 'down', verification: 'down' },
+    });
     const res = await fetch(`${down.base}api/activities`);
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ statusCode: 503, code: 'service.unavailable' });
   });
 
   it('answers 429 request.rateLimited with Retry-After after the per-participant limit', async () => {
-    const limited = await startGateway(
-      gatewayEnv(serviceUrl.replace(/\/$/, ''), { RATE_LIMIT_PARTICIPANT_PER_MIN: '3' }),
-    );
-    extra.push(limited.app);
+    const limited = await startGateway({ RATE_LIMIT_ENABLED: 'true', RATE_LIMIT_PARTICIPANT_PER_MIN: '3' });
     for (let i = 0; i < 3; i++) expect((await fetch(`${limited.base}api/activities`)).status).toBe(200);
     const res = await fetch(`${limited.base}api/activities`);
     expect(res.status).toBe(429);
@@ -358,10 +301,7 @@ describe('through the gateway', () => {
   });
 
   it('answers 401 auth.required when the dev participant is off', async () => {
-    const off = await startGateway(
-      gatewayEnv(serviceUrl.replace(/\/$/, ''), { NODE_ENV: 'test', JUTHOOR_DEV_PARTICIPANT: undefined }),
-    );
-    extra.push(off.app);
+    const off = await startGateway({ NODE_ENV: 'test', JUTHOOR_DEV_PARTICIPANT: undefined });
     const res = await fetch(`${off.base}api/activities`);
     expect(res.status).toBe(401);
     expect(await res.json()).toMatchObject({ code: 'auth.required' });
@@ -370,6 +310,14 @@ describe('through the gateway', () => {
 
   it('refuses to start with a bad configuration, naming the problem', async () => {
     const { createGatewayApp } = await import('../apps/api-gateway/src/gateway.bootstrap.js');
+    const gatewayEnv = (activityUrl: string, over: Record<string, string | undefined> = {}) => ({
+      NODE_ENV: 'development',
+      JUTHOOR_DEV_PARTICIPANT: 'true',
+      GATEWAY_SIGNING_KEY: SIGNING_KEY,
+      ACTIVITY_SERVICE_URL: activityUrl,
+      VERIFICATION_SERVICE_URL: activityUrl,
+      ...over,
+    });
     const start = (env: Record<string, string | undefined>) => createGatewayApp(env, { logger: false });
     await expect(start(gatewayEnv('http://x:1', { GATEWAY_SIGNING_KEY: 'short' }))).rejects.toThrow(
       /GATEWAY_SIGNING_KEY must be at least 32 characters/,

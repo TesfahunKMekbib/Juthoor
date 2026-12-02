@@ -191,8 +191,67 @@ upgrade later (same CA, script emits client certs).
 **Boot rule:** with `NODE_ENV=production`, a service whose TLS vars are missing or whose Mongo/broker/storage
 config is plaintext fails at boot (config validation, like ADR-0010's fail-fast). The in-process Jest e2e harness
 (single process, loopback, in-memory bus) stays plaintext; TLS is proven by unit + docker integration tests (§6).
+**The gateway too (T8):** in production it also needs `TLS_CA_FILE`, `TLS_CERT_FILE` and `TLS_KEY_FILE` and refuses to start without them, even when the hosting platform terminates public TLS in front of it: the edge→gateway hop carries personal data and is covered by NFR-005 as well. A platform that terminates TLS must therefore re-encrypt to the gateway (a certificate for the gateway's hostname).
 Out of this decision: the public client→gateway edge (TLS at the hosting edge, ADR-0009 deferral); in local dev
 the gateway publishes HTTP on `localhost:3000` so the Flutter default `API_BASE_URL` keeps working.
+
+### 5.2 Environment variables per service (basis for the `.env.example` files, owner creates them at T9)
+Legend: **R** required, **O** optional (default shown), **-** not read. "Dev value" is what to put in a local env file; `$KEY` = a random
+value from `openssl rand -hex 32` (>= 32 characters, not guessable; the same value wherever the same name appears). Secrets have no code default.
+With `NODE_ENV=development` the values marked *auto* may also be left out (see T8 notes); in production every R must be set and TLS rules apply.
+| Variable | gateway | activity | verification | Default / dev value | Notes |
+|---|---|---|---|---|---|
+| `NODE_ENV` | R | R | R | `development` locally; `production` deployed | `development` only enables the dev defaults, the dev participant and non-mock AI; unset/`test` enable none |
+| `PORT` | O | O | O | 3000 / 3001 / 3002 | per service |
+| `TLS_CA_FILE`, `TLS_CERT_FILE`, `TLS_KEY_FILE` | O (R in prod) | O (R in prod) | O (R in prod) | unset locally (plain HTTP) | all three or none; CA is also the trust anchor for outgoing https (upstream, internal API, storage) |
+| `TLS_REQUIRED` | O | O | O | `false` | `true` forces the production TLS rules outside production |
+| `JUTHOOR_DEV_PARTICIPANT` | O | O | O | `true` for the gateway only | only with `NODE_ENV=development`; any value elsewhere stops the boot (ADR-0010); only the gateway acts on it |
+| `GATEWAY_SIGNING_KEY` | R | R | - | `$KEY` (same in both) | HMAC of the participant identity |
+| `INTERNAL_SERVICE_KEY` | - | R | R | `$KEY` (same in both, not the signing key) | `/internal/**` service key |
+| `ACTIVITY_SERVICE_URL` | R | - | R | `http://127.0.0.1:3001` *auto* | https in production |
+| `VERIFICATION_SERVICE_URL` | R | - | - | `http://127.0.0.1:3002` *auto* | health only; https in production |
+| `MONGODB_URI` | - | R | R | `mongodb://127.0.0.1:27017/juthoor_activity` / `.../juthoor_verification` *auto* | one database per service; `tls=true` (or `mongodb+srv`) in production |
+| `LOCATION_ENCRYPTION_KEY` | - | R | - | `$KEY` (64 hex characters, never shared) | NFR-004; only activity-service can decrypt the emirate |
+| `RATE_LIMIT_ENABLED`, `RATE_LIMIT_PARTICIPANT_PER_MIN`, `RATE_LIMIT_SUBMIT_PER_MIN`, `RATE_LIMIT_ANON_IP_PER_MIN` | O | - | - | `true`, 120, 20, 3000 | section 3.1 (Q-F8) |
+| `UPSTREAM_TIMEOUT_MS`, `REQUEST_TIMEOUT_MS` | O | - | - | 30000, 120000 | |
+| `UPLOAD_MAX_FILE_MB`, `UPLOAD_MAX_FILES` | O | O | - | 8, 6 | same values on gateway and activity (the gateway derives its body cap) |
+| `GATEWAY_REPLAY_CAPACITY` | - | O | - | derived from the rate limit | replay guard size (Q-F9) |
+| `STORAGE_PROVIDER` | - | O | - | `gridfs` (`s3` for MinIO) | |
+| `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | - | R if `s3` | - | `https://minio:9000`, `evidence`, ... | https in production |
+| `STORAGE_REGION`, `STORAGE_FORCE_PATH_STYLE`, `STORAGE_MAX_OBJECT_BYTES`, `STORAGE_CONNECT_TIMEOUT_MS`, `STORAGE_REQUEST_TIMEOUT_MS` | - | O | - | `us-east-1`, `false` (`true` for MinIO), 20 MiB, 3000, 20000 | |
+| `BROKER_PROVIDER` | - | R | R | `kafka` | no default; `memory` is refused (tests inject a bus in code) |
+| `BROKER_BROKERS` | - | R | R | `127.0.0.1:9092` *auto* | |
+| `BROKER_SECURITY_PROTOCOL` | - | R | R | `plaintext` *auto*; `sasl_ssl` in production | `ssl`/`sasl_ssl` required in production |
+| `BROKER_GROUP_ID` | - | O | O | `activity-service` / `verification-service` | one consumer group per service |
+| `BROKER_SELF_PRODUCER` | - | O | O | `activity-service` / `verification-service` | must equal the service |
+| `BROKER_CLIENT_ID`, `BROKER_SSL_CA_FILE`, `BROKER_SASL_MECHANISM`, `BROKER_SASL_USERNAME`, `BROKER_SASL_PASSWORD`, `BROKER_CREATE_TOPICS`, `BROKER_TOPIC_PARTITIONS`, `BROKER_TOPIC_REPLICATION`, `BROKER_RETRY_*`, `BROKER_HANDLER_TIMEOUT_MS`, `BROKER_MAX_POLL_INTERVAL_MS` | - | O | O | see `libs/messaging/kafka-config.ts` | SASL variables only with a `sasl_*` protocol |
+| `OUTBOX_POLL_MS`, `OUTBOX_BATCH_SIZE`, `OUTBOX_LOCK_MS`, `OUTBOX_MAX_ATTEMPTS`, `OUTBOX_RETENTION_MS` | - | O | O | 500, 50, 10000, 10, 24 h | T4a notes |
+| `AI_PROVIDER` | - | - | O | `mock` | `gemini` only with `NODE_ENV=development`/`test` (ADR-0012) |
+| `AI_MOCK_MODE`, `AI_MOCK_SCORE`, `AI_MODEL`, `GEMINI_API_KEY` | - | - | O | `fixed`, 0.85, unset, unset | `GEMINI_API_KEY` + `AI_MODEL` required for `gemini` |
+| `AI_TIMEOUT_MS`, `AI_MAX_CALLS`, `AI_TOTAL_BUDGET_MS`, `AI_MIN_CALL_MS`, `AI_FOLLOWUP_BELOW`, `AI_IMAGE_MAX_PX`, `AI_MAX_IMAGES`, `AI_MAX_OUTPUT_TOKENS`, `AI_ACCEPT_THRESHOLD`, `AI_REJECT_THRESHOLD` | - | - | O | 20000, 5, 24000, 3000, 0.5, 1024, 6, 800, 0.7, 0.3 | |
+| `VERIFY_WORKER`, `VERIFY_POLL_MS`, `VERIFY_LEASE_MS`, `VERIFY_BATCH_SIZE`, `VERIFY_MAX_ATTEMPTS`, `VERIFY_BACKOFF_BASE_MS` | - | - | O | `on`, 2000, 60000, 5, 5, 30000 | lease >= `AI_TOTAL_BUDGET_MS` + 30 s |
+
+### 5.3 Running the three services locally (until T9 adds compose)
+Needs MongoDB on `127.0.0.1:27017`, Kafka on `127.0.0.1:9092`, `npm ci`, `npm run build:native` once, and one env file per service
+(`backend/.env` for shared values, `.env.gateway`, `.env.activity`, `.env.verification` for the rest; all gitignored).
+1. Kafka, bound to loopback only (same pinned image as `npm run test:int`; `docker pull` it once):
+   ```
+   docker run -d --rm --name juthoor-kafka --label juthoor-test=t8 -p 127.0.0.1:9092:9092 \
+     -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller \
+     -e KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093,LOCAL://:9094 \
+     -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://127.0.0.1:9092,LOCAL://localhost:9094 \
+     -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
+     -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,LOCAL:PLAINTEXT \
+     -e KAFKA_INTER_BROKER_LISTENER_NAME=LOCAL -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093 \
+     -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 -e KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1 \
+     -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 -e KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0 \
+     apache/kafka@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+   ```
+   Stop it with `docker stop juthoor-kafka` (`--rm` removes it). The services create their topics in development.
+2. Env values: see 5.2 (`NODE_ENV=development`, `BROKER_PROVIDER=kafka`, `AI_PROVIDER=mock`, the three keys, `JUTHOOR_DEV_PARTICIPANT=true` in the gateway file).
+3. `npm run seed:dev` once (activity types), then in three terminals `npm run dev:activity`, `npm run dev:verification`,
+   `npm run dev:gateway` (or `npm run build` once and the `start:*` scripts). Check `GET http://localhost:3000/api/health`
+   (`activity` and `verification` up); the Flutter default `API_BASE_URL` already points at the gateway.
 
 ## 6. Testing
 - **Unit (325):** move with their code; Jest `roots`/`collectCoverageFrom` → `apps/**`, `libs/**`; 80 % branch
@@ -258,7 +317,7 @@ localised text for them is optional later (en + ar, NFR-016).
 | T5 | [backend] | Kafka adapter on `@confluentinc/kafka-javascript` (package check ✔), topic bootstrap, DLQ; **`sasl_ssl` + `ssl.ca.location`** config — **Status: done (local, uncommitted; build-from-source note in §12)** | T3, T13 | with T4a/b |
 | T6 | [backend] | api-gateway app: routing whitelist, streaming proxy (fixed target allowlist; **HTTPS upstream with CA**), identity signing + `GatewayParticipantResolver`, throttler (§3.1 config), request id, health (package check ✔ ×2) — **Status: done (Q-F8 values are engineering defaults)** | T1, T13 | with T3, T7 |
 | T7 | [backend] | S3/MinIO `PhotoStorage` adapter selected by `STORAGE_PROVIDER`; `forcePathStyle`, **https endpoint + CA** (package check ✔). Note: a future sweep should remove orphaned `photos/*` keys left when a rollback delete fails | T1, T13 | with T3, T6 |
-| T8 | [backend] | Per-service `main.ts`/root modules/config (**HTTPS listeners + TLS config validation**); remove transitional `src/main.ts`, `app.module.ts`; e2e harness via gateway (plaintext loopback) | T4a, T4b, T5, T6 | — |
+| T8 | [backend] | Per-service `main.ts`/root modules/config (**HTTPS listeners + TLS config validation**); remove transitional `src/main.ts`, `app.module.ts`; e2e harness via gateway (plaintext loopback) — **Status: done (local, uncommitted; notes below, env table §5.2, local run §5.3)** | T4a, T4b, T5, T6 | — |
 | T9 | [backend] | Dockerfiles (confluent install script runs, condition 2), `compose.yml`, `compose.test.yml`, `.dockerignore`; **`scripts/dev-certs.sh`, `certs-init` service, `certs` volume, TLS flags for Kafka/Mongo/MinIO, `.gitignore certs/`** | T7, T8 | — |
 | T10 | [qa] | Docker integration suite + `test:int` script, **incl. TLS negative tests (§6)** and rate-limit tests | T9 | — |
 | T11 | [ci] | e2e step (Q-E8) + docker-integration job (**fresh certs per run, `down -v`**) + `npm audit --audit-level=high --omit=dev` | T10 | — |
@@ -290,7 +349,35 @@ race). The internal client treats only a 404 carrying `activity.notFound` / `pho
 verification-service importing activity-service now fails lint. **Transitional single process:** without
 `ACTIVITY_SERVICE_URL` the adapter calls this process's own HTTP server on `127.0.0.1` (port read per call, so the random
 e2e port works); with it set (T8) it calls that https URL with the CA agent. Without `INTERNAL_SERVICE_KEY` one random key
-per process is shared by both services. `RULES_VERSION` moved to `libs/contracts` so the audit keeps the applied version.
+per process is shared by both services. **(Superseded by T8: the single process, the own-loopback source and the random per-process key are gone; `INTERNAL_SERVICE_KEY` and `ACTIVITY_SERVICE_URL` are required in every environment, see the T8 notes.)** `RULES_VERSION` moved to `libs/contracts` so the audit keeps the applied version.
+
+**T8 notes (done):** three entry points `apps/{api-gateway,activity-service,verification-service}/src/main.ts`, each built by a
+`create<Service>App(env, overrides)` bootstrap (config checks first, then `NestFactory.create`) and a root module that imports only what
+the service owns. Config problems are collected and reported together (`ServiceConfigError`, names only, never values). Every service
+serves HTTPS when all of `TLS_CA_FILE/TLS_CERT_FILE/TLS_KEY_FILE` are set and **refuses plaintext when `NODE_ENV=production` or
+`TLS_REQUIRED=true`** (`resolveServerTls`, T13); a partial TLS set always fails (so the gateway needs all three, not the CA alone). Production
+also demands https `ACTIVITY_SERVICE_URL`/`VERIFICATION_SERVICE_URL`, `tls=true` (or `mongodb+srv`) in `MONGODB_URI`, and `ssl`/`sasl_ssl` for the
+broker. `src/` is gone: the dev participant moved to `apps/api-gateway/src/dev`, the seed to `apps/activity-service/src/dev`; both are
+loaded only under `NODE_ENV=development` (+ flag for the participant), and `npm run build:prod` deletes every `apps/*/src/dev` (ADR-0010).
+- **Bus rule.** A running service accepts only `BROKER_PROVIDER=kafka` (no default: unset fails with a message naming the variable) and
+  `BROKER_SELF_PRODUCER` must equal the service (`libs/messaging/standalone-broker.ts`). `memory` stays in `parseBrokerConfig` for unit
+  tests and as `InMemoryEventBus`, but the only way to use it is the code argument `createXApp(env, { eventBus })`, used by
+  `test/helpers/e2e.ts`; `main.ts` never passes it, no environment variable enables it, and `MessagingModule.forRoot` throws when an injected bus
+  meets `NODE_ENV=production`. Each service defaults `BROKER_GROUP_ID` and `BROKER_SELF_PRODUCER` to its own name (any environment).
+- **No transitional fallbacks.** `INTERNAL_SERVICE_KEY` (activity, verification), `GATEWAY_SIGNING_KEY` (gateway, activity) and
+  `ACTIVITY_SERVICE_URL` (gateway, verification) are required in every environment; the ephemeral key and the own-loopback source are gone.
+  Activity-service always binds the gateway-signature resolver (no dev participant there); verification-service has no participant routes
+  and only `GET /health`. The gateway also needs `VERIFICATION_SERVICE_URL` (health only; `GET /api/health` now reports activity and verification).
+- **Dev defaults** (`libs/common/config/service-env.ts`, only when `NODE_ENV=development`, only for unset variables): localhost service URLs,
+  the per-service database (`juthoor_activity`, `juthoor_verification` on `127.0.0.1:27017`) and the broker `127.0.0.1:9092` plaintext.
+  `PORT` (3000/3001/3002) and the broker identity default in every environment. **No secret, no `BROKER_PROVIDER`, no dev-participant flag
+  ever has a default**; dev keys are random values the developer generates once (`openssl rand -hex 32`) and puts in each service env file.
+- **e2e harness** (`test/helpers/e2e.ts`, `bootStack`): three Nest apps in the Jest process on random loopback ports, each with its own
+  throwaway database (`juthoor_e2e_<hex>_a<n>` / `_v<n>`, dropped on close), one shared in-memory bus, rate limiting off by default; all
+  scenarios go through the gateway (internal-API and signature checks call activity-service directly, as before).
+- **Review hardening.** `NODE_ENV` must be exactly `development`, `test` or `production` in every service (unset or any other value fails the boot); the gateway refuses `RATE_LIMIT_ENABLED=false` in production; the validated env object reaches the modules through `ServiceEnvModule`/`SERVICE_ENV` (only the controller's upload-limit decorators still read `process.env`, at module load); each `main.ts` runs through `runService`, which prints one line and exits 1 on any start failure.
+- Scripts: `start:gateway|activity|verification` run `dist/` (`--env-file-if-exists=.env` then `.env.<gateway|activity|verification>`),
+  `dev:*` build first, `seed:dev` runs the built seed, `build` builds all three, `build:prod` strips the dev folders.
 
 **Reuse map (content unchanged, path only):** `src/common/**`→`libs/common/**`; `src/modules/integration/**`→
 `libs/integration/**`; `src/modules/activity/**`→`apps/activity-service/src/activity/**`;
