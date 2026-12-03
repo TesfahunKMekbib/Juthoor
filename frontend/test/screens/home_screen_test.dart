@@ -6,7 +6,11 @@ import 'package:juthoor/screens/home_screen.dart';
 import 'package:juthoor/screens/my_activities_screen.dart';
 import 'package:juthoor/services/api_exception.dart';
 
+import 'package:juthoor/widgets/activity_cards.dart';
+import 'package:juthoor/widgets/record_activity_form.dart';
+
 import '../fakes/fake_activity_api.dart';
+import '../helpers/pump_app.dart';
 
 class _FailingList extends FakeActivityApi {
   @override
@@ -16,8 +20,8 @@ class _FailingList extends FakeActivityApi {
 
 void main() {
   const cases = {
-    'en': ('Home', 'Record an activity'),
-    'ar': ('الرئيسية', 'تسجيل نشاط'),
+    'en': ('Home', 'Plant. Clean up. Record it.'),
+    'ar': ('الرئيسية', 'ازرع. نظّف. وثّق.'),
   };
 
   for (final entry in cases.entries) {
@@ -25,9 +29,9 @@ void main() {
         (tester) async {
       await pumpWithFakes(tester, const HomeShell(), Fakes(),
           locale: Locale(entry.key));
+      await useTallSurface(tester, 9000);
       expect(tester.takeException(), isNull);
-      expect(find.text(entry.value.$1), findsWidgets);
-      expect(find.textContaining(entry.value.$2), findsWidgets);
+      expect(find.text(entry.value.$2), findsOneWidget);
     });
   }
 
@@ -39,23 +43,44 @@ void main() {
     expect(dir, TextDirection.rtl);
   });
 
-  testWidgets('shows recent activities with real statuses (FR-017)',
+  testWidgets('has every section of the home page', (tester) async {
+    await pumpWithFakes(tester, const HomeShell(), Fakes());
+    await useTallSurface(tester, 9000);
+    for (final t in [
+      'Your activity at a glance',
+      'What you can record',
+      'Recent activities',
+      'How it works',
+      'Record the activity',
+      'Add photos and details',
+      'Automatic review',
+      'Track its status',
+      '\u00a9 2026 Juthoor',
+    ]) {
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
+    expect(find.byType(RecordActivityForm), findsOneWidget);
+    expect(find.text('What you did'), findsOneWidget);
+    expect(find.text('Evidence photos'), findsOneWidget);
+    expect(find.text('Where and when'), findsOneWidget);
+  });
+
+  testWidgets('shows recent activities and counts from real data (FR-017)',
       (tester) async {
     final f = Fakes();
     f.api.activities = [
       viewFor(plantingType(), id: 'a1', status: ActivityStatus.accepted),
       viewFor(cleanupType(), id: 'a2', status: ActivityStatus.rejected),
     ];
-    await pumpWithFakes(tester, const HomeShell(), f);
-    expect(find.text('Recent activities'), findsOneWidget);
-    expect(find.text('Tree planting'), findsOneWidget);
-    expect(find.text('Beach clean-up'), findsOneWidget);
-    expect(find.text('2 activities submitted'), findsOneWidget);
-    expect(find.text('Accepted'), findsWidgets);
-    // Status tiles: large count, label below; spoken as "label: count".
     final handle = tester.ensureSemantics();
+    await pumpWithFakes(tester, const HomeShell(), f);
+    await useTallSurface(tester, 9000);
+    expect(find.byType(ActivityCard), findsNWidgets(2));
+    expect(find.byType(StatusChip), findsNWidgets(2));
+    expect(find.bySemanticsLabel('Total: 2'), findsOneWidget);
     expect(find.bySemanticsLabel('Accepted: 1'), findsOneWidget);
     expect(find.bySemanticsLabel('Rejected: 1'), findsOneWidget);
+    expect(find.bySemanticsLabel('Pending: 0'), findsOneWidget);
     handle.dispose();
   });
 
@@ -64,15 +89,31 @@ void main() {
     f.api.activities = [viewFor(plantingType())];
     await pumpWithFakes(tester, const HomeShell(), f,
         locale: const Locale('ar'));
+    await useTallSurface(tester, 9000);
     expect(tester.takeException(), isNull);
     expect(find.text('الأنشطة الأخيرة'), findsOneWidget);
-    expect(find.text('زراعة الأشجار'), findsOneWidget);
+    expect(find.byType(ActivityCard), findsOneWidget);
+  });
+
+  testWidgets('category cards come from the supported activity types',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpWithFakes(tester, const HomeShell(), Fakes());
+    await useTallSurface(tester, 9000);
+    expect(find.bySemanticsLabel('Planting. Record this'), findsOneWidget);
+    expect(find.bySemanticsLabel('Clean-up. Record this'), findsOneWidget);
+    for (final hidden in ['Recycling', 'Water', 'Energy', 'Waste reduction']) {
+      expect(find.text(hidden), findsNothing, reason: hidden);
+    }
+    handle.dispose();
   });
 
   for (final code in ['en', 'ar']) {
-    testWidgets('shows no fictional content [$code]', (tester) async {
+    testWidgets('shows no fictional or unfinished-feature content [$code]',
+        (tester) async {
       final f = Fakes();
       await pumpWithFakes(tester, const HomeShell(), f, locale: Locale(code));
+      await useTallSurface(tester, 9000);
       for (final s in [
         'Rashid',
         'راشد',
@@ -84,27 +125,34 @@ void main() {
         'Ghaf',
         'Recommended',
         'kg CO2',
+        'estimate',
+        'challenge',
+        'points',
+        'Impact',
       ]) {
         expect(find.textContaining(s), findsNothing, reason: s);
       }
     });
   }
 
-  testWidgets('empty state points to recording an activity', (tester) async {
+  testWidgets('empty state explains there is nothing yet', (tester) async {
     await pumpWithFakes(tester, const HomeShell(), Fakes());
+    await useTallSurface(tester, 9000);
     expect(find.text('No activities yet'), findsOneWidget);
-    expect(find.textContaining('Record an activity'), findsOneWidget);
+    expect(find.byType(ActivityCard), findsNothing);
   });
 
   testWidgets('empty state in Arabic', (tester) async {
     await pumpWithFakes(tester, const HomeShell(), Fakes(),
         locale: const Locale('ar'));
+    await useTallSurface(tester, 9000);
     expect(find.text('لا توجد أنشطة بعد'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('error state offers retry that reloads', (tester) async {
     await pumpWithFakes(tester, const HomeShell(), Fakes(api: _FailingList()));
+    await useTallSurface(tester, 9000);
     expect(find.textContaining('Cannot reach the server'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
     await tester.tap(find.text('Try again'));
@@ -117,35 +165,65 @@ void main() {
     final f = Fakes();
     f.api.activities = [viewFor(plantingType())];
     await pumpWithFakes(tester, const HomeShell(), f);
-    await tester.tap(find.text('Tree planting'));
+    await useTallSurface(tester, 9000);
+    await tester.tap(find.byType(ActivityCard));
     await tester.pumpAndSettle();
     expect(find.byType(ActivityStatusScreen), findsOneWidget);
   });
 
-  testWidgets('View all opens the Activities tab', (tester) async {
+  testWidgets('View all opens the Activities page', (tester) async {
     final f = Fakes();
     f.api.activities = [viewFor(plantingType())];
     await pumpWithFakes(tester, const HomeShell(), f);
+    await useTallSurface(tester, 9000);
     await tester.tap(find.text('View all'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MyActivitiesScreen), findsOneWidget);
+    expect(find.byType(HomePage), findsNothing);
+  });
+
+  testWidgets('Explore activities opens the Activities page', (tester) async {
+    await pumpWithFakes(tester, const HomeShell(), Fakes());
+    await tester.tap(find.text('Explore activities'));
     await tester.pumpAndSettle();
     expect(find.byType(MyActivitiesScreen), findsOneWidget);
   });
 
-  for (final code in ['en', 'ar']) {
-    testWidgets('bottom bar has only Home and Activities [$code]',
-        (tester) async {
-      await pumpWithFakes(tester, const HomeShell(), Fakes(),
-          locale: Locale(code));
-      final labels =
-          code == 'en' ? ['Home', 'Activities'] : ['الرئيسية', 'الأنشطة'];
-      for (final l in labels) {
-        expect(find.text(l), findsWidgets);
-      }
-      for (final gone in code == 'en'
-          ? ['Impact', 'Assistant', 'Profile']
-          : ['الأثر', 'المساعد', 'الملف الشخصي']) {
-        expect(find.text(gone), findsNothing, reason: gone);
-      }
-    });
-  }
+  testWidgets('the hero button scrolls to the form (smooth scroll)',
+      (tester) async {
+    await pumpWithFakes(tester, const HomeShell(), Fakes());
+    final form = find.byType(RecordActivityForm);
+    expect(tester.getTopLeft(form).dy, greaterThan(800));
+    await tester.tap(find.widgetWithText(FilledButton, 'Record an activity'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(form).dy, lessThan(600));
+  });
+
+  testWidgets('no side navigation at any size; phone has a menu sheet',
+      (tester) async {
+    await pumpWithFakes(tester, const HomeShell(), Fakes());
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(Drawer), findsNothing);
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    expect(find.descendant(of: sheet, matching: find.text('Home')),
+        findsOneWidget);
+    expect(find.descendant(of: sheet, matching: find.text('Activities')),
+        findsOneWidget);
+    for (final gone in ['Impact', 'Assistant', 'Profile']) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
+  });
+
+  testWidgets('wide windows show the links in a horizontal header',
+      (tester) async {
+    await pumpWithFakes(tester, const HomeShell(), Fakes());
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byTooltip('Menu'), findsNothing);
+    expect(find.text('Activities'), findsWidgets);
+  });
 }

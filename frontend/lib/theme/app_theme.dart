@@ -6,24 +6,24 @@ import 'package:flutter/material.dart';
 class AppTheme {
   AppTheme._();
 
-  /// Forest green, deliberately muted (not neon, not lime).
-  static const Color seed = Color(0xFF2E7D4F);
+  /// Deep forest green. Warm sand and clay are the secondary and tertiary
+  /// colours; soft sage and warm paper are the surfaces.
+  static const Color seed = Color(0xFF1E4D36);
 
   static const String fontFamily = 'NotoSans';
+  static const String displayFontFamily = 'NotoSerif';
   static const List<String> fontFallback = ['NotoSansArabic'];
 
   /// Corner radii: controls 12, containers 16.
   static const double radiusControl = 12;
-  static const double radiusContainer = 16;
+  static const double radiusContainer = 20;
+  static const double radiusLarge = 28;
 
   static ThemeData light() => _build(Brightness.light);
   static ThemeData dark() => _build(Brightness.dark);
 
   static ThemeData _build(Brightness brightness) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: brightness,
-    );
+    final scheme = _scheme(brightness);
     final text = _textTheme(scheme);
     final controlShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radiusControl),
@@ -231,6 +231,55 @@ class AppTheme {
     );
   }
 
+  static ColorScheme _scheme(Brightness brightness) {
+    final base = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+    if (brightness == Brightness.dark) {
+      return base.copyWith(
+        secondary: const Color(0xFFE3CFA5),
+        onSecondary: const Color(0xFF3B2B10),
+        secondaryContainer: const Color(0xFF54431F),
+        onSecondaryContainer: const Color(0xFFF7E8C8),
+        tertiary: const Color(0xFFF0B49B),
+        onTertiary: const Color(0xFF4A200E),
+        tertiaryContainer: const Color(0xFF69361F),
+        onTertiaryContainer: const Color(0xFFFADBCD),
+      );
+    }
+    return base.copyWith(
+      primary: const Color(0xFF1E4D36),
+      onPrimary: const Color(0xFFFFFFFF),
+      primaryContainer: const Color(0xFFD6E7D8),
+      onPrimaryContainer: const Color(0xFF0B2A1B),
+      secondary: const Color(0xFF6B5230),
+      onSecondary: const Color(0xFFFFFFFF),
+      secondaryContainer: const Color(0xFFF1E4C6),
+      onSecondaryContainer: const Color(0xFF3A2A0E),
+      tertiary: const Color(0xFF8F4A2B),
+      onTertiary: const Color(0xFFFFFFFF),
+      tertiaryContainer: const Color(0xFFF5D9CB),
+      onTertiaryContainer: const Color(0xFF3D1908),
+      surface: const Color(0xFFFBF8F1),
+      onSurface: const Color(0xFF1C1C17),
+      onSurfaceVariant: const Color(0xFF47483F),
+      surfaceContainerLowest: const Color(0xFFFFFFFF),
+      surfaceContainerLow: const Color(0xFFF6F2E8),
+      surfaceContainer: const Color(0xFFF0EBDD),
+      surfaceContainerHigh: const Color(0xFFE9E4D4),
+      surfaceContainerHighest: const Color(0xFFE2DDCB),
+      outline: const Color(0xFF75766B),
+      outlineVariant: const Color(0xFFD3CEBF),
+    );
+  }
+
+  /// Subtle elevation for raised cards (hover and feature cards only).
+  static List<BoxShadow> shadow(ColorScheme s, {bool raised = false}) => [
+        BoxShadow(
+          color: s.shadow.withValues(alpha: raised ? 0.14 : 0.06),
+          blurRadius: raised ? 24 : 12,
+          offset: Offset(0, raised ? 10 : 4),
+        ),
+      ];
+
   /// Type scale. Body text is never below 14 sp, labels never below 12 sp.
   static TextTheme _textTheme(ColorScheme s) {
     TextStyle style(double size, FontWeight w, double height,
@@ -244,15 +293,28 @@ class AppTheme {
           letterSpacing: spacing,
           color: s.onSurface,
         );
+    // Display sizes use a serif for an editorial voice; Arabic falls back to
+    // Noto Sans Arabic bold.
+    TextStyle display(double size, double height) => TextStyle(
+          fontFamily: displayFontFamily,
+          fontFamilyFallback: fontFallback,
+          fontSize: size,
+          fontWeight: FontWeight.w700,
+          height: height,
+          letterSpacing: -0.5,
+          color: s.onSurface,
+        );
     return TextTheme(
-      displaySmall: style(36, FontWeight.w700, 1.22),
-      headlineLarge: style(32, FontWeight.w700, 1.25),
-      headlineMedium: style(28, FontWeight.w700, 1.29),
-      headlineSmall: style(24, FontWeight.w700, 1.33),
+      displayLarge: display(64, 1.1),
+      displayMedium: display(52, 1.12),
+      displaySmall: display(40, 1.18),
+      headlineLarge: display(36, 1.22),
+      headlineMedium: display(30, 1.25),
+      headlineSmall: display(26, 1.3),
       titleLarge: style(20, FontWeight.w600, 1.4),
       titleMedium: style(16, FontWeight.w600, 1.5),
       titleSmall: style(14, FontWeight.w600, 1.43),
-      bodyLarge: style(16, FontWeight.w400, 1.5),
+      bodyLarge: style(17, FontWeight.w400, 1.6),
       bodyMedium: style(14, FontWeight.w400, 1.5),
       bodySmall:
           style(14, FontWeight.w400, 1.43).copyWith(color: s.onSurfaceVariant),

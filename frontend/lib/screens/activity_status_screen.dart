@@ -176,7 +176,6 @@ class _ActivityStatusScreenState extends State<ActivityStatusScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
     final wide = WindowSize.ofContext(context) == WindowSize.expanded;
     final v = view;
 
@@ -185,17 +184,6 @@ class _ActivityStatusScreenState extends State<ActivityStatusScreen>
       icon: const Icon(Icons.home_outlined),
       label: Text(l10n.backToHome),
     );
-    final advisory = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(Icons.info_outline,
-            size: 20, color: theme.colorScheme.onSurfaceVariant),
-        const SizedBox(width: Gap.s),
-        Expanded(
-            child: Text(l10n.statusAdvisory, style: theme.textTheme.bodySmall)),
-      ],
-    );
-
     final status = v == null ? null : _StatusBanner(view: v);
     final details = v == null ? null : _Details(view: v);
 
@@ -243,8 +231,6 @@ class _ActivityStatusScreenState extends State<ActivityStatusScreen>
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 status,
-                                const SizedBox(height: Gap.m),
-                                advisory,
                                 const SizedBox(height: Gap.l),
                                 backButton,
                               ],
@@ -259,10 +245,6 @@ class _ActivityStatusScreenState extends State<ActivityStatusScreen>
                       if (details != null) ...[
                         const SizedBox(height: Gap.m),
                         details,
-                      ],
-                      if (v != null) ...[
-                        const SizedBox(height: Gap.m),
-                        advisory,
                       ],
                       const SizedBox(height: Gap.l),
                       backButton,

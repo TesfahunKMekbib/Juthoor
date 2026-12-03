@@ -5,19 +5,46 @@
   "tabActivities": "Activities",
   "tabImpact": "Impact",
   "homeSubtitle": "Record your activities and follow their review status.",
-  "@homeSubtitle": {"description":"Home screen. Arabic draft — needs native-speaker review"},
+  "@homeSubtitle": {
+    "description": "Home screen. Arabic draft — needs native-speaker review"
+  },
   "recentActivitiesTitle": "Recent activities",
-  "@recentActivitiesTitle": {"description":"Home screen. Arabic draft — needs native-speaker review"},
+  "@recentActivitiesTitle": {
+    "description": "Home screen. Arabic draft — needs native-speaker review"
+  },
   "viewAllActivities": "View all",
-  "@viewAllActivities": {"description":"Home screen. Arabic draft — needs native-speaker review"},
+  "@viewAllActivities": {
+    "description": "Home screen. Arabic draft — needs native-speaker review"
+  },
   "homeTotalActivities": "{count, plural, =1{1 activity submitted} other{{count} activities submitted}}",
-  "@homeTotalActivities": {"description":"Home screen. Arabic draft — needs native-speaker review","placeholders":{"count":{"type":"int"}}},
+  "@homeTotalActivities": {
+    "description": "Home screen. Arabic draft — needs native-speaker review",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeStatusCountSemantics": "{status}: {count}",
-  "@homeStatusCountSemantics": {"description":"Home screen. Arabic draft — needs native-speaker review","placeholders":{"status":{"type":"String"},"count":{"type":"int"}}},
+  "@homeStatusCountSemantics": {
+    "description": "Home screen. Arabic draft — needs native-speaker review",
+    "placeholders": {
+      "status": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeEmptyTitle": "No activities yet",
-  "@homeEmptyTitle": {"description":"Home screen. Arabic draft — needs native-speaker review"},
+  "@homeEmptyTitle": {
+    "description": "Home screen. Arabic draft — needs native-speaker review"
+  },
   "homeEmptyBody": "Record your first activity and it will appear here.",
-  "@homeEmptyBody": {"description":"Home screen. Arabic draft — needs native-speaker review"},
+  "@homeEmptyBody": {
+    "description": "Home screen. Arabic draft — needs native-speaker review"
+  },
   "recordActivityButton": "Record an activity",
   "impactTitle": "Your impact this month",
   "recordActivityTitle": "Record an activity",
@@ -31,18 +58,44 @@
   "photoAddedLabel": "Added",
   "addPhoto": "Add photo",
   "dateAndTime": "Date and time",
-  "acceptedOnceNote": "Each accepted activity counts once toward its challenge and totals.",
   "categoryWaste": "Waste reduction",
   "formLoadFailed": "Could not load the activity types.",
   "retry": "Try again",
   "descriptionLabel": "Description",
   "descriptionHint": "What did you do?",
   "amountLabel": "Amount ({unit})",
-  "@amountLabel": {"placeholders": {"unit": {"type": "String"}}},
+  "@amountLabel": {
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
   "amountRangeHint": "Between {min} and {max} {unit}",
-  "@amountRangeHint": {"placeholders": {"min": {"type": "String"}, "max": {"type": "String"}, "unit": {"type": "String"}}},
+  "@amountRangeHint": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
   "amountSummary": "{value} {unit}",
-  "@amountSummary": {"placeholders": {"value": {"type": "String"}, "unit": {"type": "String"}}},
+  "@amountSummary": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
   "unitTrees": "trees",
   "unitKg": "kg",
   "unitLiters": "liters",
@@ -56,18 +109,34 @@
   "unitFieldLabel": "Unit",
   "errAmountUnitRequired": "Choose a unit for the quantity.",
   "errAmountUnitInvalid": "Choose one of the listed units.",
-  "@errAmountUnitInvalid": {"description":"Arabic draft — needs native-speaker review (Other activity type)"},
+  "@errAmountUnitInvalid": {
+    "description": "Arabic draft — needs native-speaker review (Other activity type)"
+  },
   "reasonNotEnvironmental": "This doesn't appear to be an environmental activity. Submit an activity that benefits the environment.",
-  "@reasonNotEnvironmental": {"description":"Status reason (FR-027). Arabic draft — needs native-speaker review"},
+  "@reasonNotEnvironmental": {
+    "description": "Status reason (FR-027). Arabic draft — needs native-speaker review"
+  },
   "photosSection": "Photos",
   "photoKindPhoto": "Photo",
   "photoKindBefore": "Before",
   "photoKindAfter": "After",
   "photoKindReceipt": "Receipt",
   "photoSlotRequired": "{kind} (required)",
-  "@photoSlotRequired": {"placeholders": {"kind": {"type": "String"}}},
+  "@photoSlotRequired": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
   "photoSlotOptional": "{kind} (optional)",
-  "@photoSlotOptional": {"placeholders": {"kind": {"type": "String"}}},
+  "@photoSlotOptional": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
   "photoTake": "Take a photo",
   "photoChoose": "Choose from gallery",
   "photoRemove": "Remove photo",
@@ -96,7 +165,6 @@
   "statusPending": "Processing delayed",
   "statusDraft": "Draft",
   "statusSubmittedBody": "Thank you. Your activity was submitted and is being checked.",
-  "statusAdvisory": "AI screening is an estimate, not proof.",
   "statusRefresh": "Refresh",
   "statusAcceptedBody": "Our screening found no problem with this activity, and it has been accepted.",
   "statusReturnedBody": "Please check the details and photos, then submit the activity again.",
@@ -112,23 +180,41 @@
   "reasonEvidenceUnclear": "The photos were not clear enough to check.",
   "reasonEvidenceUnrelated": "The photos did not appear to match this activity.",
   "reasonSuspectedManipulation": "This photo looks like a screenshot, stock, edited or AI-generated image. Use a photo you took with your camera.",
-  "@reasonSuspectedManipulation": {"description":"Status reason (FR-027). Arabic draft — needs native-speaker review"},
+  "@reasonSuspectedManipulation": {
+    "description": "Status reason (FR-027). Arabic draft — needs native-speaker review"
+  },
   "reasonUnrelatedScene": "The photo does not seem to show this activity or place. Take a photo of the activity where it happened.",
-  "@reasonUnrelatedScene": {"description":"Status reason (FR-027). Arabic draft — needs native-speaker review"},
+  "@reasonUnrelatedScene": {
+    "description": "Status reason (FR-027). Arabic draft — needs native-speaker review"
+  },
   "reasonBeforeAfterInconsistent": "The before and after photos don't seem to show the same place. Take both from the same spot.",
-  "@reasonBeforeAfterInconsistent": {"description":"Status reason (FR-027). Arabic draft — needs native-speaker review"},
+  "@reasonBeforeAfterInconsistent": {
+    "description": "Status reason (FR-027). Arabic draft — needs native-speaker review"
+  },
   "reasonDescriptionMismatch": "The photos don't seem to match your description. Check the description or take clearer photos.",
-  "@reasonDescriptionMismatch": {"description":"Status reason (FR-027). Arabic draft — needs native-speaker review"},
+  "@reasonDescriptionMismatch": {
+    "description": "Status reason (FR-027). Arabic draft — needs native-speaker review"
+  },
   "reasonAmountImplausible": "The amount you entered doesn't seem to match what the photos show. Check the amount and try again.",
-  "@reasonAmountImplausible": {"description":"Status reason (FR-027). Arabic draft — needs native-speaker review"},
+  "@reasonAmountImplausible": {
+    "description": "Status reason (FR-027). Arabic draft — needs native-speaker review"
+  },
   "reasonDateImplausible": "The date you entered doesn't seem to match the photos. Check the date and try again.",
-  "@reasonDateImplausible": {"description":"Status reason (FR-027). Arabic draft — needs native-speaker review"},
+  "@reasonDateImplausible": {
+    "description": "Status reason (FR-027). Arabic draft — needs native-speaker review"
+  },
   "reasonCriteriaUnmet": "The photos don't show everything this activity type needs. Check the photo requirements and add the missing ones.",
-  "@reasonCriteriaUnmet": {"description":"Status reason (FR-027). Arabic draft — needs native-speaker review"},
+  "@reasonCriteriaUnmet": {
+    "description": "Status reason (FR-027). Arabic draft — needs native-speaker review"
+  },
   "reasonLowRelevance": "The photo doesn't clearly show this activity. Take a clear, close photo of the activity itself.",
-  "@reasonLowRelevance": {"description":"Status reason (FR-027). Arabic draft — needs native-speaker review"},
+  "@reasonLowRelevance": {
+    "description": "Status reason (FR-027). Arabic draft — needs native-speaker review"
+  },
   "reasonLowConfidence": "We couldn't be sure what the photos show. Take clearer photos in good light and try again.",
-  "@reasonLowConfidence": {"description":"Status reason (FR-027). Arabic draft — needs native-speaker review"},
+  "@reasonLowConfidence": {
+    "description": "Status reason (FR-027). Arabic draft — needs native-speaker review"
+  },
   "reasonRetrying": "The checker is temporarily unavailable. We will try again automatically.",
   "reasonFailedPermanently": "We could not finish checking this activity.",
   "errRequestMalformed": "The request could not be understood. Please try again.",
@@ -155,7 +241,19 @@
   "errAnswersTooLong": "This answer is too long.",
   "errAmountRequired": "Enter the amount.",
   "errAmountOutOfRange": "Enter between {min} and {max} {unit}.",
-  "@errAmountOutOfRange": {"placeholders": {"min": {"type": "String"}, "max": {"type": "String"}, "unit": {"type": "String"}}},
+  "@errAmountOutOfRange": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
   "errPhotosTooFew": "Add all the required photos.",
   "errPhotosTooMany": "There are too many photos.",
   "errPhotosKindMissing": "A required kind of photo is missing.",
@@ -164,60 +262,191 @@
   "errPhotosTooLarge": "A photo is too large.",
   "errPhotosUnreadable": "A photo could not be read. Choose another one.",
   "errRateLimited": "Too many attempts. Try again in {seconds, plural, =1{1 second} other{{seconds} seconds}}.",
-  "@errRateLimited": {"placeholders": {"seconds": {"type": "int"}}},
+  "@errRateLimited": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "errRateLimitedNoWait": "Too many attempts. Please wait a moment and try again.",
   "errServiceUnavailable": "The service is temporarily unavailable. Please try again shortly.",
   "errServiceTimeout": "The request took too long. Please try again.",
   "errGeneric": "Something went wrong. Please try again.",
   "errNetwork": "Cannot reach the server. Check your connection and try again.",
   "impactScreenTitle": "Your impact",
-  "@impactScreenTitle": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactScreenTitle": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactViewFor": "View impact for",
-  "@impactViewFor": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactViewFor": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactTimePeriod": "Time period",
-  "@impactTimePeriod": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactTimePeriod": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactAudienceMe": "Me",
-  "@impactAudienceMe": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactAudienceMe": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactAudienceCommunity": "Community",
-  "@impactAudienceCommunity": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactAudienceCommunity": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactPeriodMonth": "Month",
-  "@impactPeriodMonth": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactPeriodMonth": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactPeriodYear": "Year",
-  "@impactPeriodYear": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactPeriodYear": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactPeriodLifetime": "Lifetime",
-  "@impactPeriodLifetime": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactPeriodLifetime": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactByCategory": "By category",
-  "@impactByCategory": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactByCategory": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactCategoryTransit": "Transit",
-  "@impactCategoryTransit": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactCategoryTransit": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactCategoryRecycling": "Recycling",
-  "@impactCategoryRecycling": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactCategoryRecycling": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactCategoryPlanting": "Planting",
-  "@impactCategoryPlanting": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactCategoryPlanting": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactCopyButton": "Copy impact summary",
-  "@impactCopyButton": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactCopyButton": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactCopied": "Impact summary copied to clipboard",
-  "@impactCopied": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactCopied": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactThisMonth": "THIS MONTH",
-  "@impactThisMonth": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactThisMonth": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactDistanceValue": "260 km",
-  "@impactDistanceValue": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactDistanceValue": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactDrivingDescription": "Less driving on Sheikh Zayed Road",
-  "@impactDrivingDescription": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactDrivingDescription": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactEmissionsAvoided": "Estimated emissions avoided: 64.2 kg CO₂",
-  "@impactEmissionsAvoided": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactEmissionsAvoided": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactPrivacyTitle": "Privacy-safe map",
-  "@impactPrivacyTitle": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactPrivacyTitle": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactPrivacyBody": "Activity is shown by neighbourhood, never by exact location.",
-  "@impactPrivacyBody": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactPrivacyBody": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactHeatmapSemantics": "Illustrative heatmap with two broad green activity areas",
-  "@impactHeatmapSemantics": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactHeatmapSemantics": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactEmptyTitle": "No impact data available",
-  "@impactEmptyTitle": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactEmptyTitle": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactEmptyBody": "Impact statistics for this selection are not available yet.",
-  "@impactEmptyBody": {"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactEmptyBody": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactCategorySemantics": "{label}, {percentage} percent",
-  "@impactCategorySemantics": {"placeholders":{"label":{"type":"String"},"percentage":{"type":"int"}},"description":"Impact screen. Arabic draft — needs native-speaker review"},
+  "@impactCategorySemantics": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "percentage": {
+        "type": "int"
+      }
+    },
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
   "impactCopySummary": "My Juthoor impact this month: 260 km less driving and an estimated 64.2 kg CO₂. Category breakdown: Transit 60%, Recycling 25%, Planting 15%.",
-  "@impactCopySummary": {"description":"Impact screen. Arabic draft — needs native-speaker review"}
+  "@impactCopySummary": {
+    "description": "Impact screen. Arabic draft — needs native-speaker review"
+  },
+  "heroTitle": "Plant. Clean up. Record it.",
+  "heroBody": "Log what you do for the environment across the UAE, add a photo as evidence, and follow how each activity is reviewed.",
+  "exploreActivities": "Explore activities",
+  "menuLabel": "Menu",
+  "closeMenu": "Close menu",
+  "statsTitle": "Your activity at a glance",
+  "statsBody": "Counts of everything you have submitted, by review status.",
+  "statTotal": "Total",
+  "statPending": "Pending",
+  "categoriesTitle": "What you can record",
+  "categoriesBody": "Pick an activity type, then record it in a minute with a few photos.",
+  "categoryPlantingBlurb": "Trees and plants you put in the ground, with a photo of the planting.",
+  "categoryCleanupBlurb": "Litter you collect from beaches, parks and streets, with photos as evidence.",
+  "categoryGenericBlurb": "Record this kind of activity with a description and photos.",
+  "recordThis": "Record this",
+  "recordSectionBody": "Tell us what you did, add photos as evidence, and say where and when it happened.",
+  "formSectionWhat": "What you did",
+  "formSectionEvidence": "Evidence photos",
+  "formSectionWhere": "Where and when",
+  "howTitle": "How it works",
+  "howStep1Title": "Record the activity",
+  "howStep1Body": "Choose an activity type and describe what you did.",
+  "howStep2Title": "Add photos and details",
+  "howStep2Body": "Attach clear photos and enter the amount, place and time.",
+  "howStep3Title": "Automatic review",
+  "howStep3Body": "Your submission is checked against the rules first, then its photos are reviewed automatically.",
+  "howStep4Title": "Track its status",
+  "howStep4Body": "See whether it is accepted, returned for correction or rejected, and why.",
+  "footerTagline": "Record your environmental activities across the UAE and follow their review.",
+  "footerRights": "© 2026 Juthoor",
+  "activitiesIntro": "Everything you have submitted, newest first. Search by type or description, or filter by status.",
+  "searchActivitiesHint": "Search by type or description",
+  "clearSearch": "Clear search",
+  "filterAll": "All",
+  "filterByStatus": "Filter by status",
+  "noMatchesTitle": "No activities match",
+  "noMatchesBody": "Try a different search or choose another status.",
+  "showingCount": "{shown, plural, =1{Showing 1 activity} other{Showing {shown} activities}}",
+  "@showingCount": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      }
+    }
+  },
+  "signInTitle": "Sign in",
+  "signInSubtitle": "Welcome back. Sign in to record your activities and follow their review.",
+  "emailLabel": "Email",
+  "passwordLabel": "Password",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
+  "signInButton": "Sign in",
+  "signingIn": "Signing in",
+  "errEmailRequired": "Enter your email address.",
+  "errEmailInvalid": "Enter a valid email address.",
+  "errPasswordRequired": "Enter your password.",
+  "errInvalidCredentials": "Incorrect email or password.",
+  "accountMenu": "Account",
+  "signOut": "Sign out",
+  "signedInAs": "Signed in as {email}",
+  "@signedInAs": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  }
 }

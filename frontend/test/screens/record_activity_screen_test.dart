@@ -202,28 +202,42 @@ void main() {
     });
   });
 
-  testWidgets('submits within four transitions (NFR-013)', (tester) async {
+  testWidgets('submits from the home page in one transition (NFR-013)',
+      (tester) async {
     final f = Fakes();
     await pumpWithFakes(tester, const HomeShell(), f);
-    await tester.tap(find.textContaining('Record an activity').first);
-    await tester.pumpAndSettle(); // transition 1: home to form
-    expect(find.byType(RecordActivityScreen), findsOneWidget);
+    expect(find.byType(RecordActivityForm), findsOneWidget);
 
     await fillValid(tester);
-    await submit(tester); // transition 2: form to status
+    await submit(tester); // transition 1: home to status
 
     expect(find.byType(ActivityStatusScreen), findsOneWidget);
-    expect(find.byType(RecordActivityScreen), findsNothing);
     expect(find.textContaining('Thank you'), findsOneWidget);
     expect(f.api.submits.single.key, isNotEmpty);
     expect(f.api.submits.single.request.location.toJson()['source'], 'manual');
     expect(f.location.calls, 0);
 
-    // The form was replaced, so one back step returns to home.
+    // One back step returns to home with a fresh, empty form.
     final nav = tester.state<NavigatorState>(find.byType(Navigator));
     nav.pop();
     await tester.pumpAndSettle();
     expect(find.byType(HomeShell), findsOneWidget);
+    expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('field-description')))
+            .controller!
+            .text,
+        isEmpty);
+  });
+
+  testWidgets('the standalone record route is replaced by the status screen',
+      (tester) async {
+    final f = Fakes();
+    await pumpWithFakes(tester, const RecordActivityScreen(), f);
+    await fillValid(tester);
+    await submit(tester);
+    expect(find.byType(ActivityStatusScreen), findsOneWidget);
+    expect(find.byType(RecordActivityScreen), findsNothing);
   });
 
   testWidgets('submits and renders the status in Arabic RTL (NFR-017)',

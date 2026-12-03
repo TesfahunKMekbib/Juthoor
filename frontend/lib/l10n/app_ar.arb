@@ -24,7 +24,6 @@
   "photoAddedLabel": "تمت الإضافة",
   "addPhoto": "إضافة صورة",
   "dateAndTime": "التاريخ والوقت",
-  "acceptedOnceNote": "يُحتسب كل نشاط مقبول مرة واحدة فقط ضمن تحديه وإجمالياته.",
   "categoryWaste": "الحد من النفايات",
   "formLoadFailed": "تعذّر تحميل أنواع الأنشطة.",
   "retry": "إعادة المحاولة",
@@ -82,7 +81,6 @@
   "statusPending": "المعالجة متأخرة",
   "statusDraft": "مسودة",
   "statusSubmittedBody": "شكرًا لك. تم إرسال نشاطك وهو قيد الفحص.",
-  "statusAdvisory": "فحص الذكاء الاصطناعي تقدير وليس إثباتًا.",
   "statusRefresh": "تحديث",
   "statusAcceptedBody": "لم يجد الفحص أي مشكلة في هذا النشاط، وقد تم قبوله.",
   "statusReturnedBody": "يرجى مراجعة التفاصيل والصور ثم إرسال النشاط مرة أخرى.",
@@ -106,7 +104,7 @@
   "reasonCriteriaUnmet": "لا تُظهر الصور كل ما يتطلبه هذا النوع من الأنشطة. راجع متطلبات الصور وأضف الصور الناقصة.",
   "reasonLowRelevance": "لا تُظهر الصورة هذا النشاط بوضوح. التقط صورة واضحة وقريبة للنشاط نفسه.",
   "reasonLowConfidence": "لم نتمكن من التأكد مما تُظهره الصور. التقط صورًا أوضح في إضاءة جيدة وحاول مرة أخرى.",
-  "reasonRetrying":"أداة الفحص غير متاحة مؤقتًا. سنعيد المحاولة تلقائيًا.",
+  "reasonRetrying": "أداة الفحص غير متاحة مؤقتًا. سنعيد المحاولة تلقائيًا.",
   "reasonFailedPermanently": "تعذّر إكمال فحص هذا النشاط.",
   "errRequestMalformed": "تعذّر فهم الطلب. يرجى المحاولة مرة أخرى.",
   "errIdempotencyKeyMissing": "حدث خطأ أثناء إرسال نشاطك. يرجى المحاولة مرة أخرى.",
@@ -140,7 +138,13 @@
   "errPhotosTooLarge": "إحدى الصور كبيرة جدًا.",
   "errPhotosUnreadable": "تعذّرت قراءة إحدى الصور. اختر صورة أخرى.",
   "errRateLimited": "محاولات كثيرة جدًا. حاول مرة أخرى بعد {seconds, plural, =1{ثانية واحدة} =2{ثانيتين} few{{seconds} ثوانٍ} many{{seconds} ثانية} other{{seconds} ثانية}}.",
-  "@errRateLimited": {"placeholders": {"seconds": {"type": "int"}}},
+  "@errRateLimited": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "errRateLimitedNoWait": "محاولات كثيرة جدًا. انتظر قليلًا ثم حاول مرة أخرى.",
   "errServiceUnavailable": "الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
   "errServiceTimeout": "استغرق الطلب وقتًا طويلًا. حاول مرة أخرى.",
@@ -170,5 +174,72 @@
   "impactEmptyTitle": "لا تتوفر بيانات للأثر",
   "impactEmptyBody": "إحصاءات الأثر لهذا الاختيار غير متاحة بعد.",
   "impactCategorySemantics": "{label}، {percentage} في المئة",
-  "impactCopySummary": "أثري في جذور هذا الشهر: قيادة أقل بمسافة 260 كم وانبعاثات مقدّرة بنحو 64.2 كجم من ثاني أكسيد الكربون. توزيع الفئات: التنقل 60%، إعادة التدوير 25%، الزراعة 15%."
+  "impactCopySummary": "أثري في جذور هذا الشهر: قيادة أقل بمسافة 260 كم وانبعاثات مقدّرة بنحو 64.2 كجم من ثاني أكسيد الكربون. توزيع الفئات: التنقل 60%، إعادة التدوير 25%، الزراعة 15%.",
+  "heroTitle": "ازرع. نظّف. وثّق.",
+  "heroBody": "سجّل ما تقدّمه للبيئة في أنحاء الإمارات، وأضف صورة كدليل، وتابع كيف تتم مراجعة كل نشاط.",
+  "exploreActivities": "استعرض الأنشطة",
+  "menuLabel": "القائمة",
+  "closeMenu": "إغلاق القائمة",
+  "statsTitle": "نشاطك في لمحة",
+  "statsBody": "أعداد كل ما أرسلته حسب حالة المراجعة.",
+  "statTotal": "الإجمالي",
+  "statPending": "قيد الانتظار",
+  "categoriesTitle": "ما يمكنك تسجيله",
+  "categoriesBody": "اختر نوع النشاط ثم سجّله في دقيقة مع بعض الصور.",
+  "categoryPlantingBlurb": "الأشجار والنباتات التي تزرعها في الأرض، مع صورة للزراعة.",
+  "categoryCleanupBlurb": "النفايات التي تجمعها من الشواطئ والحدائق والشوارع، مع صور كدليل.",
+  "categoryGenericBlurb": "سجّل هذا النوع من الأنشطة بوصف وصور.",
+  "recordThis": "سجّل هذا النشاط",
+  "recordSectionBody": "أخبرنا بما فعلته، وأضف صورًا كدليل، وحدّد مكان وزمان حدوثه.",
+  "formSectionWhat": "ما الذي فعلته",
+  "formSectionEvidence": "صور الإثبات",
+  "formSectionWhere": "المكان والزمان",
+  "howTitle": "كيف يعمل",
+  "howStep1Title": "سجّل النشاط",
+  "howStep1Body": "اختر نوع النشاط وصف ما قمت به.",
+  "howStep2Title": "أضف الصور والتفاصيل",
+  "howStep2Body": "أرفق صورًا واضحة وأدخل الكمية والمكان والوقت.",
+  "howStep3Title": "مراجعة تلقائية",
+  "howStep3Body": "يُفحص طلبك أولًا وفق القواعد، ثم تُراجع صوره تلقائيًا.",
+  "howStep4Title": "تابع حالته",
+  "howStep4Body": "اعرف إن كان النشاط مقبولًا أو أُعيد للتصحيح أو مرفوضًا، ولماذا.",
+  "footerTagline": "سجّل أنشطتك البيئية في أنحاء الإمارات وتابع مراجعتها.",
+  "footerRights": "© 2026 جذور",
+  "activitiesIntro": "كل ما أرسلته، الأحدث أولًا. ابحث بالنوع أو الوصف، أو صفِّ حسب الحالة.",
+  "searchActivitiesHint": "ابحث بالنوع أو الوصف",
+  "clearSearch": "مسح البحث",
+  "filterAll": "الكل",
+  "filterByStatus": "التصفية حسب الحالة",
+  "noMatchesTitle": "لا توجد أنشطة مطابقة",
+  "noMatchesBody": "جرّب بحثًا مختلفًا أو اختر حالة أخرى.",
+  "showingCount": "{shown, plural, =1{عرض نشاط واحد} =2{عرض نشاطين} few{عرض {shown} أنشطة} many{عرض {shown} نشاطًا} other{عرض {shown} نشاط}}",
+  "@showingCount": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      }
+    }
+  },
+  "signInTitle": "تسجيل الدخول",
+  "signInSubtitle": "مرحبًا بعودتك. سجّل الدخول لتسجيل أنشطتك ومتابعة مراجعتها.",
+  "emailLabel": "البريد الإلكتروني",
+  "passwordLabel": "كلمة المرور",
+  "showPassword": "إظهار كلمة المرور",
+  "hidePassword": "إخفاء كلمة المرور",
+  "signInButton": "تسجيل الدخول",
+  "signingIn": "جارٍ تسجيل الدخول",
+  "errEmailRequired": "أدخل بريدك الإلكتروني.",
+  "errEmailInvalid": "أدخل بريدًا إلكترونيًا صحيحًا.",
+  "errPasswordRequired": "أدخل كلمة المرور.",
+  "errInvalidCredentials": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+  "accountMenu": "الحساب",
+  "signOut": "تسجيل الخروج",
+  "signedInAs": "تم تسجيل الدخول باسم {email}",
+  "@signedInAs": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  }
 }

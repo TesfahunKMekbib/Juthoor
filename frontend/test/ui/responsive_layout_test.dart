@@ -25,6 +25,7 @@ void main() {
               'text x$scale without overflow', (tester) async {
             await pumpUi(tester, screen.value.build,
                 pushed: screen.value.pushed,
+                signedIn: screen.value.signedIn,
                 size: size.value,
                 locale: loc.value,
                 textScale: scale);

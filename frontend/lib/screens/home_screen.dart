@@ -2,24 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../l10n/app_localizations.dart';
+import '../auth/auth_controller.dart';
 import '../models/activity_models.dart';
 import '../services/activity_api.dart';
 import '../services/api_exception.dart';
-import '../services/error_messages.dart';
-import '../theme/app_theme.dart';
-import '../theme/breakpoints.dart';
-import '../widgets/activity_tile.dart';
-import '../widgets/app_card.dart';
-import '../widgets/page_body.dart';
-import '../widgets/state_views.dart';
+import '../state/activity_form_controller.dart';
+import '../widgets/home_sections.dart';
+import '../widgets/motion.dart';
+import '../widgets/record_activity_form.dart';
+import '../widgets/site_footer.dart';
+import '../widgets/site_header.dart';
 import 'activity_status_screen.dart';
 import 'my_activities_screen.dart';
-import 'record_activity_screen.dart';
 
-/// App shell. Only implemented destinations are shown (Home, Activities).
-/// Compact windows get a bottom NavigationBar; medium and expanded windows
-/// get a NavigationRail (extended with labels beside it from 1200 dp).
+/// App shell: a horizontal header (brand, Home, Activities, the record call
+/// to action and the account control) above the current page. There is no
+/// side navigation at any size; narrow windows get a menu sheet instead.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -29,16 +27,35 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  final _recordRequests = ValueNotifier<int>(0);
+  bool _startAtRecord = false;
+
+  @override
+  void dispose() {
+    _recordRequests.dispose();
+    super.dispose();
+  }
+
+  void _go(int i) => setState(() {
+        _index = i;
+        _startAtRecord = false;
+      });
+
+  void _record() {
+    if (_index == 0) {
+      _recordRequests.value++;
+    } else {
+      setState(() {
+        _index = 0;
+        _startAtRecord = true;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final size = WindowSize.ofContext(context);
-    final width = MediaQuery.sizeOf(context).width;
-    final content = _index == 0
-        ? HomePage(onViewAll: () => setState(() => _index = 1))
-        : const MyActivitiesScreen();
+    final auth = context.read<AuthController?>();
     final overlay = SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: theme.brightness == Brightness.light
@@ -46,126 +63,85 @@ class _HomeShellState extends State<HomeShell> {
           : Brightness.light,
       statusBarBrightness: theme.brightness,
     );
-
-    if (size == WindowSize.compact) {
-      return AnnotatedRegion<SystemUiOverlayStyle>(
-        value: overlay,
-        child: Scaffold(
-          body: SafeArea(child: content),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _index,
-            onDestinationSelected: (i) => setState(() => _index = i),
-            destinations: [
-              NavigationDestination(
-                icon: const Icon(Icons.home_outlined),
-                selectedIcon: const Icon(Icons.home),
-                label: l10n.tabHome,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.checklist_outlined),
-                selectedIcon: const Icon(Icons.checklist),
-                label: l10n.tabActivities,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final extended = width >= 1200;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlay,
       child: Scaffold(
-        body: SafeArea(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              NavigationRail(
-                extended: extended,
-                labelType: extended
-                    ? NavigationRailLabelType.none
-                    : NavigationRailLabelType.all,
-                selectedIndex: _index,
-                onDestinationSelected: (i) => setState(() => _index = i),
-                leading: Padding(
-                  padding: const EdgeInsets.symmetric(
-                      vertical: Gap.l, horizontal: Gap.m),
-                  child: _Brand(extended: extended),
-                ),
-                destinations: [
-                  NavigationRailDestination(
-                    icon: const Icon(Icons.home_outlined),
-                    selectedIcon: const Icon(Icons.home),
-                    label: Text(l10n.tabHome),
-                  ),
-                  NavigationRailDestination(
-                    icon: const Icon(Icons.checklist_outlined),
-                    selectedIcon: const Icon(Icons.checklist),
-                    label: Text(l10n.tabActivities),
-                  ),
-                ],
-              ),
-              Expanded(child: content),
-            ],
-          ),
+        appBar: SiteHeader(
+          currentIndex: _index,
+          onNavigate: _go,
+          onRecord: _record,
+          email: auth?.email,
+          onSignOut: auth?.signOut,
         ),
+        body: _index == 0
+            ? HomePage(
+                onViewAll: () => _go(1),
+                onRecord: _record,
+                recordRequests: _recordRequests,
+                startAtRecord: _startAtRecord,
+              )
+            : MyActivitiesScreen(onRecord: _record, onHome: () => _go(0)),
       ),
     );
   }
 }
 
-class _Brand extends StatelessWidget {
-  const _Brand({required this.extended});
-  final bool extended;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final mark = Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: scheme.primary,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Icon(Icons.eco, color: scheme.onPrimary),
-    );
-    if (!extended) return ExcludeSemantics(child: mark);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ExcludeSemantics(child: mark),
-        const SizedBox(width: Gap.s + 4),
-        Text(AppLocalizations.of(context).appTitle,
-            style: theme.textTheme.titleLarge),
-      ],
-    );
-  }
-}
-
-/// Home page. Real data only: the participant's own activities from the
-/// backend list call (FR-017). No points, levels, challenges or impact
-/// figures are shown until those features exist.
+/// Home page: one scrolling page of sections (hero, overview, categories,
+/// the record form, recent activities, how it works, footer). Real data only:
+/// the participant's own activities (FR-017) and the supported activity types
+/// (FR-009).
 class HomePage extends StatefulWidget {
+  const HomePage({
+    super.key,
+    this.onViewAll,
+    this.onRecord,
+    this.recordRequests,
+    this.startAtRecord = false,
+  });
+
   final VoidCallback? onViewAll;
-  const HomePage({super.key, this.onViewAll});
+
+  /// Called by the footer link; the hero button scrolls on its own.
+  final VoidCallback? onRecord;
+
+  /// Bumped by the header button to scroll to the form.
+  final ValueNotifier<int>? recordRequests;
+  final bool startAtRecord;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
-  static const _recentCount = 3;
+  final _recordKey = GlobalKey();
+  GlobalKey<RecordActivityFormState> _formKey =
+      GlobalKey<RecordActivityFormState>();
+  final _scroll = ScrollController();
 
   List<ActivityView>? items;
   String? errorCode;
   Map<String, dynamic> errorParams = const {};
 
+  List<String>? categories;
+  String? typesErrorCode;
+  Map<String, dynamic> typesErrorParams = const {};
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => load());
+    widget.recordRequests?.addListener(_scrollToRecord);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      load();
+      loadCategories();
+      if (widget.startAtRecord) _scrollToRecord();
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.recordRequests?.removeListener(_scrollToRecord);
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> load() async {
@@ -184,230 +160,119 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _push(Widget screen) async {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
-    if (mounted) load(); // reflect new or updated activities
+  Future<void> loadCategories() async {
+    final api = context.read<ActivityApi>();
+    setState(() => typesErrorCode = null);
+    try {
+      final types = await api.listActivityTypes();
+      if (mounted) {
+        setState(() => categories = [
+              for (final c in supportedCategories)
+                if (types.any((t) => t.category == c)) c,
+            ]);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          typesErrorCode = e.code;
+          typesErrorParams = e.messageParams;
+        });
+      }
+    }
+  }
+
+  void _scrollToRecord() {
+    final ctx = _recordKey.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      duration: reducedMotion(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 700),
+      curve: Curves.easeInOutCubic,
+    );
+  }
+
+  Future<void> _openActivity(ActivityView a) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ActivityStatusScreen(activityId: a.id, initial: a)));
+    if (mounted) load();
+  }
+
+  Future<void> _submitted(ActivityView view) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) =>
+            ActivityStatusScreen(activityId: view.id, initial: view)));
+    if (!mounted) return;
+    // A new key gives the next activity a fresh form.
+    setState(() => _formKey = GlobalKey<RecordActivityFormState>());
+    load();
+  }
+
+  void _pickCategory(String category) {
+    _formKey.currentState?.selectCategory(category);
+    _scrollToRecord();
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final wide = WindowSize.ofContext(context) == WindowSize.expanded;
-
-    final header = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(l10n.appTitle, style: theme.textTheme.headlineSmall),
-        ),
-        const SizedBox(height: Gap.xs),
-        Text(l10n.homeSubtitle,
-            style: theme.textTheme.bodyLarge
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-      ],
-    );
-    final recordButton = FilledButton.icon(
-      onPressed: () => _push(const RecordActivityScreen()),
-      icon: const Icon(Icons.add),
-      label: Text(l10n.recordActivityButton),
-    );
-    final record = recordButton;
-
-    final list = items;
-    final hasItems = list != null && list.isNotEmpty;
-    final Widget summary = hasItems ? _Summary(items: list) : const SizedBox();
-    final Widget recent = _recent(context, l10n);
-
     return RefreshIndicator(
-      onRefresh: load,
+      onRefresh: () async {
+        await Future.wait([load(), loadCategories()]);
+      },
       child: SingleChildScrollView(
+        controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        child: PageBody(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (wide)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: header),
-                    const SizedBox(width: Gap.l),
-                    record,
-                  ],
-                )
-              else ...[
-                header,
-                const SizedBox(height: Gap.l),
-                record,
-              ],
-              const SizedBox(height: Gap.l),
-              if (wide && hasItems)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 4, child: summary),
-                    const SizedBox(width: Gap.l),
-                    Expanded(flex: 6, child: recent),
-                  ],
-                )
-              else ...[
-                if (hasItems) ...[summary, const SizedBox(height: Gap.l)],
-                recent,
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _recent(BuildContext context, AppLocalizations l10n) {
-    if (errorCode != null) {
-      return AppCard(
-        child: MessageView.error(
-          context,
-          message: messageForCode(l10n, errorCode!, errorParams),
-          onRetry: load,
-        ),
-      );
-    }
-    final list = items;
-    if (list == null) {
-      return const AppCard(child: LoadingView());
-    }
-    if (list.isEmpty) {
-      return AppCard(
-        child: MessageView(
-          icon: Icons.eco_outlined,
-          title: l10n.homeEmptyTitle,
-          body: l10n.homeEmptyBody,
-        ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SectionHeader(l10n.recentActivitiesTitle,
-            actionLabel: l10n.viewAllActivities, onAction: widget.onViewAll),
-        const SizedBox(height: Gap.s),
-        ActivityListCard(
-          children: [
-            for (final a in list.take(_recentCount))
-              ActivityTile(
-                activity: a,
-                onTap: () =>
-                    _push(ActivityStatusScreen(activityId: a.id, initial: a)),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-/// Total and per-status counts, derived from the real list. Equal-width
-/// tiles, two per row: count first and large, label below.
-class _Summary extends StatelessWidget {
-  const _Summary({required this.items});
-  final List<ActivityView> items;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final counts = <ActivityStatus, int>{};
-    for (final a in items) {
-      counts[a.status] = (counts[a.status] ?? 0) + 1;
-    }
-    final entries = counts.entries.toList();
-    final rows = <Widget>[];
-    for (var i = 0; i < entries.length; i += 2) {
-      final pair = entries.skip(i).take(2).toList();
-      if (rows.isNotEmpty) rows.add(const SizedBox(height: Gap.s + 4));
-      rows.add(
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                  child: _CountTile(status: pair[0].key, count: pair[0].value)),
-              const SizedBox(width: Gap.s + 4),
-              Expanded(
-                child: pair.length > 1
-                    ? _CountTile(status: pair[1].key, count: pair[1].value)
-                    : const SizedBox.shrink(),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Semantics(
-              header: true,
-              child: Text(l10n.homeTotalActivities(items.length),
-                  style: theme.textTheme.titleMedium),
-            ),
-          ),
-        ),
-        const SizedBox(height: Gap.s),
-        AppCard(
-          child: Padding(
-            padding: const EdgeInsets.all(Gap.m),
-            child: Column(children: rows),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _CountTile extends StatelessWidget {
-  final ActivityStatus status;
-  final int count;
-  const _CountTile({required this.status, required this.count});
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final c = statusColors(context, status);
-    final label = statusLabel(l10n, status);
-    return Semantics(
-      label: l10n.homeStatusCountSemantics(label, count),
-      excludeSemantics: true,
-      child: Container(
-        padding: const EdgeInsets.all(Gap.m - 2),
-        decoration: BoxDecoration(
-          color: c.bg,
-          borderRadius: BorderRadius.circular(AppTheme.radiusControl),
-        ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('$count',
-                style: theme.textTheme.headlineMedium?.copyWith(color: c.fg)),
-            const SizedBox(height: Gap.xs),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 2, end: 6),
-                  child: Icon(statusIcon(status), size: 18, color: c.fg),
+            HeroSection(
+              onRecord: _scrollToRecord,
+              onExplore: () => widget.onViewAll?.call(),
+            ),
+            StatsSection(
+              items: items,
+              errorCode: errorCode,
+              errorParams: errorParams,
+              onRetry: load,
+            ),
+            CategoriesSection(
+              categories: categories,
+              errorCode: typesErrorCode,
+              errorParams: typesErrorParams,
+              onRetry: loadCategories,
+              onPick: _pickCategory,
+            ),
+            KeyedSubtree(
+              key: _recordKey,
+              child: RecordSection(
+                form: RecordActivityForm(
+                  key: _formKey,
+                  onSubmitted: _submitted,
                 ),
-                Expanded(
-                  child: Text(label,
-                      style: theme.textTheme.labelLarge?.copyWith(color: c.fg)),
-                ),
-              ],
+              ),
+            ),
+            // The overview above already shows (and can retry) a load error.
+            if (errorCode == null)
+              RecentSection(
+                items: items,
+                errorCode: errorCode,
+                errorParams: errorParams,
+                onRetry: load,
+                onOpen: _openActivity,
+                onViewAll: () => widget.onViewAll?.call(),
+              ),
+            const HowItWorksSection(),
+            SiteFooter(
+              onHome: () => _scroll.animateTo(
+                0,
+                duration: reducedMotion(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 500),
+                curve: Curves.easeInOutCubic,
+              ),
+              onActivities: () => widget.onViewAll?.call(),
+              onRecord: _scrollToRecord,
             ),
           ],
         ),

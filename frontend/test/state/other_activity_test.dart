@@ -5,6 +5,7 @@ import 'package:juthoor/services/device_services.dart';
 import 'package:juthoor/state/activity_form_controller.dart';
 
 import '../fakes/fake_activity_api.dart';
+import '../helpers/pump_app.dart';
 
 ActivityType otherType() => const ActivityType(
       id: 't-other',
@@ -105,6 +106,7 @@ void main() {
       ),
     ];
     await pumpWithFakes(tester, const MyActivitiesScreen(), f);
+    await useTallSurface(tester);
     expect(find.text('Bike repair'), findsOneWidget);
     expect(find.text('Other'), findsNothing);
   });

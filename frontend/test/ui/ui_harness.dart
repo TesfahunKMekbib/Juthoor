@@ -12,10 +12,15 @@ import 'package:juthoor/models/activity_models.dart';
 import 'package:juthoor/screens/activity_status_screen.dart';
 import 'package:juthoor/screens/home_screen.dart';
 import 'package:juthoor/screens/impact_screen.dart';
+import 'package:juthoor/screens/login_screen.dart';
+import 'package:juthoor/auth/auth_controller.dart';
 import 'package:juthoor/screens/record_activity_screen.dart';
 import 'package:juthoor/services/activity_api.dart';
 import 'package:juthoor/services/device_services.dart';
 import 'package:juthoor/theme/app_theme.dart';
+import 'package:juthoor/widgets/activity_cards.dart';
+import 'package:juthoor/widgets/site_footer.dart';
+import 'package:juthoor/widgets/site_header.dart';
 import 'package:provider/provider.dart';
 
 import '../fakes/fake_activity_api.dart';
@@ -26,11 +31,21 @@ const desktopSize = Size(1440, 900);
 
 /// A screen under test: how to build it and what to do after it is shown.
 class UiScreen {
-  const UiScreen(this.build, {this.after, this.pushed = false});
+  const UiScreen(this.build,
+      {this.after,
+      this.pushed = false,
+      this.fullPage = false,
+      this.signedIn = true});
   final Widget Function() build;
 
   /// Shown as a pushed route over a blank page, so the back button shows.
   final bool pushed;
+
+  /// Screenshots capture the whole scrolling page, not just the viewport.
+  final bool fullPage;
+
+  /// False for screens shown before sign-in.
+  final bool signedIn;
   final Future<void> Function(WidgetTester tester, Locale locale)? after;
 }
 
@@ -45,13 +60,24 @@ List<ActivityView> sampleActivities() => [
 
 /// Screens exercised by the layout tests and the screenshot tool.
 Map<String, UiScreen> uiScreens() => {
-      'home': UiScreen(() => const HomeShell()),
+      'login': UiScreen(() => const LoginScreen(), signedIn: false),
+      'home': UiScreen(() => const HomeShell(), fullPage: true),
       'activities': UiScreen(
         () => const HomeShell(),
+        fullPage: true,
         after: (tester, locale) async {
           final l10n = lookupAppLocalizations(locale);
-          // Bottom bar label or rail label, whichever the window shows.
-          await tester.tap(find.text(l10n.tabActivities).first);
+          if (find.byTooltip(l10n.menuLabel).evaluate().isNotEmpty) {
+            await tester.tap(find.byTooltip(l10n.menuLabel));
+            await tester.pumpAndSettle();
+            await tester.tap(find.descendant(
+                of: find.byType(BottomSheet),
+                matching: find.text(l10n.tabActivities)));
+          } else {
+            await tester.tap(find.descendant(
+                of: find.byType(SiteHeader),
+                matching: find.text(l10n.tabActivities)));
+          }
           await tester.pumpAndSettle();
         },
       ),
@@ -100,6 +126,9 @@ Future<void> loadAppFonts() async {
   const weights = ['Regular', 'Medium', 'SemiBold', 'Bold'];
   await load(
       'NotoSans', [for (final w in weights) 'assets/fonts/NotoSans-$w.ttf']);
+  await load('NotoSerif', [
+    for (final w in ['SemiBold', 'Bold']) 'assets/fonts/NotoSerif-$w.ttf'
+  ]);
   await load('NotoSansArabic',
       [for (final w in weights) 'assets/fonts/NotoSansArabic-$w.ttf']);
   await load('MaterialIcons', ['fonts/MaterialIcons-Regular.otf']);
@@ -117,6 +146,7 @@ Future<void> pumpUi(
   Brightness brightness = Brightness.light,
   GlobalKey? boundaryKey,
   bool pushed = false,
+  bool signedIn = true,
 }) async {
   await tester.runAsync(loadAppFonts);
   tester.view.physicalSize = size * pixelRatio;
@@ -128,6 +158,8 @@ Future<void> pumpUi(
   await tester.pumpWidget(
     MultiProvider(
       providers: [
+        ChangeNotifierProvider<AuthController>(
+            create: (_) => AuthController(initiallySignedIn: signedIn)),
         Provider<ActivityApi>.value(value: fakes.api),
         Provider<LocationProvider>.value(value: fakes.location),
         Provider<PhotoPicker>.value(value: fakes.photos),
@@ -179,4 +211,26 @@ Future<void> savePng(
     final file = File(path)..createSync(recursive: true);
     file.writeAsBytesSync(data!.buffer.asUint8List());
   });
+}
+
+/// Resizes the surface to the full height of the scrolling page (up to the
+/// footer's bottom edge) so a screenshot shows every section.
+Future<void> fitToPage(WidgetTester tester, Size size,
+    {double pixelRatio = 1, double probeHeight = 9000}) async {
+  tester.view.physicalSize = Size(size.width, probeHeight) * pixelRatio;
+  await tester.pumpAndSettle();
+  final footer = find.byType(SiteFooter);
+  if (footer.evaluate().isEmpty) return;
+  var bottom = tester.getRect(footer.last).bottom;
+  final rows = find.byType(ActivityRowCard);
+  if (rows.evaluate().isNotEmpty) {
+    // The Activities page pins its footer to the bottom of a tall viewport;
+    // use the natural height: last card, list padding and the footer.
+    bottom = tester.getRect(rows.last).bottom +
+        32 +
+        tester.getRect(footer.last).height;
+  }
+  tester.view.physicalSize =
+      Size(size.width, bottom.ceilToDouble()) * pixelRatio;
+  await tester.pumpAndSettle();
 }

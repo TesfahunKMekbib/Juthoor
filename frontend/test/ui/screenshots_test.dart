@@ -24,11 +24,15 @@ void main() {
           final key = GlobalKey();
           await pumpUi(tester, screen.value.build,
               pushed: screen.value.pushed,
+              signedIn: screen.value.signedIn,
               size: target.value,
               locale: Locale(code),
               pixelRatio: 2,
               boundaryKey: key);
           await screen.value.after?.call(tester, Locale(code));
+          if (screen.value.fullPage) {
+            await fitToPage(tester, target.value, pixelRatio: 2);
+          }
           expect(tester.takeException(), isNull);
           if (outDir != null) {
             await savePng(
