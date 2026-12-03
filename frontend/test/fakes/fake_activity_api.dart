@@ -30,7 +30,7 @@ ActivityType plantingType() => const ActivityType(
       formFields: [
         FormFieldDef(
           key: 'species',
-          label: Bilingual(en: 'Species', ar: 'النوع'),
+          label: Bilingual(en: 'Species', ar: 'الصنف'),
           type: 'text',
           required: true,
         ),

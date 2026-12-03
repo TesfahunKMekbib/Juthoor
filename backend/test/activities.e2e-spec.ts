@@ -1,57 +1,23 @@
-// Slice 1 e2e (plan Q1): real Nest app over HTTP against a throwaway MongoDB database.
-// Needs MONGODB_URI pointing at a MongoDB server; the database name is replaced by a random one and
-// dropped afterwards, so no other database is ever touched. Run: npm run test:e2e
+// Slice 1 e2e (plan Q1), through the gateway (plan arch-microservices T8): every request goes to the api-gateway,
+// which signs the identity for the separate activity-service. Three Nest apps run in this process, each on its own
+// throwaway MongoDB database (needs MONGODB_URI pointing at a MongoDB server; database names are random and dropped).
+// Run: npm run test:e2e
 import 'reflect-metadata';
-import { randomBytes } from 'node:crypto';
-import type { INestApplication } from '@nestjs/common';
-import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
-import { NestFactory } from '@nestjs/core';
 import { type Connection, mongo, Types } from 'mongoose';
 import sharp from 'sharp';
+import { bootStack, type Stack, typeIdOf, uniq } from './helpers/e2e.js';
 
 /** HTTP response bodies are untyped JSON; assertions below check their shape explicitly. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- e2e assertions on parsed JSON bodies
 type Json = any;
 
-const SERVER_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/x';
-const DB_NAME = `juthoor_e2e_${randomBytes(6).toString('hex')}`;
-const MONGODB_URI = SERVER_URI.replace(/\/[^/?]*(\?|$)/, `/${DB_NAME}$1`);
-const KEY = randomBytes(32).toString('hex');
-
-const baseEnv = (over: Record<string, string | undefined> = {}) => ({
-  NODE_ENV: 'development',
-  JUTHOOR_DEV_PARTICIPANT: 'true',
-  LOCATION_ENCRYPTION_KEY: KEY,
-  AI_PROVIDER: 'mock',
-  AI_MOCK_MODE: 'fixed',
-  MONGODB_URI,
-  ...over,
-});
-
-// The upload limits are read from process.env when the controller module loads.
-process.env.UPLOAD_MAX_FILE_MB = '1';
-process.env.UPLOAD_MAX_FILES = '6';
-process.env.LOCATION_ENCRYPTION_KEY = KEY;
-
-let app: INestApplication;
-let noDevApp: INestApplication;
+let stack: Stack;
 let base = '';
 let noDevBase = '';
-let conn: Connection;
+let conn: Connection; // the activity-service database
 let treeTypeId = '';
 let draftTypeId = '';
 let jpegWithGps: Buffer;
-
-async function boot(env: Record<string, string | undefined>): Promise<INestApplication> {
-  const { AppModule } = await import('../src/app.module.js');
-  const { ApiExceptionFilter } = await import('../src/common/errors/http-exception.filter.js');
-  const a = await NestFactory.create(await AppModule.forRoot(env), { logger: false });
-  a.setGlobalPrefix('api');
-  a.useGlobalFilters(new ApiExceptionFilter());
-  await a.listen(0, '127.0.0.1');
-  return a;
-}
-const urlOf = (a: INestApplication) => `http://127.0.0.1:${(a.getHttpServer().address() as { port: number }).port}/`;
 
 const validData = (over: Record<string, unknown> = {}) => ({
   activityTypeId: treeTypeId,
@@ -97,19 +63,16 @@ async function get(path: string, target = base) {
   return { status: res.status, body, buf, headers: res.headers };
 }
 const count = () => conn.collection('activities').countDocuments();
-const uniq = () => `key-${randomBytes(6).toString('hex')}`;
 
 beforeAll(async () => {
-  app = await boot(baseEnv());
-  base = urlOf(app);
-  noDevApp = await boot(baseEnv({ NODE_ENV: 'test', JUTHOOR_DEV_PARTICIPANT: undefined }));
-  noDevBase = urlOf(noDevApp);
-  conn = app.get<Connection>(getConnectionToken());
+  stack = await bootStack();
+  base = stack.gw;
+  // a second gateway without the dev participant: every participant route answers 401 (ADR-0010)
+  noDevBase = (await stack.startGateway({ NODE_ENV: 'test', JUTHOOR_DEV_PARTICIPANT: undefined })).base;
+  conn = stack.activityConn;
 
-  const { seedActivityTypes } = await import('../src/dev/seed.js');
-  await seedActivityTypes(app.get(getModelToken('ActivityType')));
+  treeTypeId = await typeIdOf(stack, 'TREE_PLANTING');
   const tree = await conn.collection('activityTypes').findOne({ code: 'TREE_PLANTING' });
-  treeTypeId = String(tree!._id);
   const draft = await conn
     .collection('activityTypes')
     .insertOne({ ...tree!, _id: new Types.ObjectId(), code: 'DRAFT_ONLY', status: 'draft' });
@@ -129,12 +92,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  try {
-    await conn?.dropDatabase();
-  } finally {
-    await app?.close();
-    await noDevApp?.close();
-  }
+  await stack?.close();
 });
 
 describe('activity types (AC 1)', () => {
@@ -386,14 +344,14 @@ describe('dev participant guarantees (AC 23)', () => {
 
   // main.ts calls exactly these guards before NestFactory.create; calling them avoids needing a build.
   it('refuses to boot with the flag outside development (ADR-0010)', async () => {
-    const { assertDevParticipantAllowed } = await import('../src/common/config/dev-participant-mode.js');
+    const { assertDevParticipantAllowed } = await import('../libs/common/config/dev-participant-mode.js');
     expect(() => assertDevParticipantAllowed({ NODE_ENV: 'production', JUTHOOR_DEV_PARTICIPANT: 'true' })).toThrow();
     expect(() => assertDevParticipantAllowed({ NODE_ENV: 'test', JUTHOOR_DEV_PARTICIPANT: 'true' })).toThrow();
     expect(() => assertDevParticipantAllowed({ NODE_ENV: 'production' })).not.toThrow();
   });
 
   it('refuses a real AI provider in production (ADR-0012, NFR-009)', async () => {
-    const { assertAiProviderAllowed } = await import('../src/modules/integration/ai/ai-config.js');
+    const { assertAiProviderAllowed } = await import('../libs/integration/ai/ai-config.js');
     expect(() => assertAiProviderAllowed({ NODE_ENV: 'production', AI_PROVIDER: 'gemini' })).toThrow();
     expect(() => assertAiProviderAllowed({ NODE_ENV: 'production', AI_PROVIDER: 'mock' })).not.toThrow();
   });

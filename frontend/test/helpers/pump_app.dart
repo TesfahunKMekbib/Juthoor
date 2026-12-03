@@ -34,3 +34,9 @@ Future<void> pumpApp(
   await tester.pumpWidget(wrapApp == null ? app : wrapApp(app));
   await tester.pumpAndSettle();
 }
+
+/// Tall phone surface so lazily built list items are all on screen.
+Future<void> useTallSurface(WidgetTester tester, [double height = 2400]) async {
+  tester.view.physicalSize = Size(360, height);
+  await tester.pumpAndSettle();
+}

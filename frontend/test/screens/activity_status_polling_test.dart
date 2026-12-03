@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:juthoor/l10n/app_localizations_ar.dart';
+import 'package:juthoor/l10n/app_localizations_en.dart';
 import 'package:juthoor/models/activity_models.dart';
+import 'package:juthoor/services/error_messages.dart';
 import 'package:juthoor/screens/activity_status_screen.dart';
 import 'package:juthoor/screens/my_activities_screen.dart';
 
 import '../fakes/fake_activity_api.dart';
+import '../helpers/pump_app.dart';
 
 const _s3 = Duration(seconds: 3);
 
@@ -49,16 +53,12 @@ void main() {
   for (final e in labels.entries) {
     for (final ar in [false, true]) {
       testWidgets(
-          'renders ${e.key.name} with label, icon and advisory in '
-          '${ar ? 'ar' : 'en'} (FR-017, FR-025, NFR-015)', (tester) async {
+          'renders ${e.key.name} with label and icon, no disclaimer, in '
+          '${ar ? 'ar' : 'en'} (FR-017, NFR-015)', (tester) async {
         await _open(tester, e.key, locale: Locale(ar ? 'ar' : 'en'));
         expect(find.text(ar ? e.value.$2 : e.value.$1), findsOneWidget);
         expect(find.byIcon(statusIcon(e.key)), findsWidgets);
-        expect(
-            find.text(ar
-                ? 'فحص الذكاء الاصطناعي تقدير وليس إثباتًا.'
-                : 'AI screening is an estimate, not proof.'),
-            findsOneWidget);
+        expect(find.textContaining(ar ? 'تقدير' : 'estimate'), findsNothing);
         expect(find.textContaining('verified'), findsNothing);
         expect(find.textContaining('proven'), findsNothing);
         expect(tester.takeException(), isNull);
@@ -104,6 +104,47 @@ void main() {
       });
     }
   }
+
+  const newCodes = [
+    'verification.suspectedManipulation',
+    'verification.unrelatedScene',
+    'verification.beforeAfterInconsistent',
+    'verification.descriptionMismatch',
+    'verification.amountImplausible',
+    'verification.dateImplausible',
+    'verification.criteriaUnmet',
+    'verification.lowRelevance',
+    'verification.lowConfidence',
+  ];
+  for (final code in newCodes) {
+    for (final status in [
+      ActivityStatus.rejected,
+      ActivityStatus.returnedForCorrection
+    ]) {
+      for (final ar in [false, true]) {
+        testWidgets(
+            'shows $code for ${status.name} in ${ar ? 'ar' : 'en'} (FR-027)',
+            (tester) async {
+          await _open(tester, status,
+              reason: code, locale: Locale(ar ? 'ar' : 'en'));
+          final l10n = ar ? AppLocalizationsAr() : AppLocalizationsEn();
+          expect(find.text(messageForCode(l10n, code)), findsOneWidget);
+          expect(messageForCode(l10n, code), isNot(l10n.reasonGeneric));
+          expect(find.text(l10n.reasonGeneric), findsNothing);
+          expect(find.textContaining('verification.'), findsNothing);
+          await _unmount(tester);
+        });
+      }
+    }
+  }
+
+  testWidgets('accepted shows no reason text (FR-027)', (tester) async {
+    await _open(tester, ActivityStatus.accepted);
+    expect(find.text('No further detail is available for this result.'),
+        findsNothing);
+    expect(find.textContaining('photo'), findsNothing);
+    await _unmount(tester);
+  });
 
   testWidgets('unknown reason code shows generic text (NFR-016)',
       (tester) async {
@@ -204,8 +245,10 @@ void main() {
       viewFor(cleanupType(), id: 'a1'),
     ];
     await pumpWithFakes(tester, const MyActivitiesScreen(), f);
+    await useTallSurface(tester);
     expect(find.byType(StatusChip), findsNWidgets(2));
-    expect(find.text('Returned for correction'), findsOneWidget);
+    // The chip, the overview tile and the filter chip all name the status.
+    expect(find.text('Returned for correction'), findsNWidgets(2));
     expect(find.byIcon(Icons.undo), findsWidgets);
     expect(tester.takeException(), isNull);
   });

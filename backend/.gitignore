@@ -4,3 +4,5 @@ coverage/
 .env
 .env.*
 !.env.example
+# Generated dev certificates (scripts/dev-certs.sh normally keeps them in a Docker volume, never on disk)
+certs/

@@ -1,46 +1,30 @@
-// Slice 2 e2e (plan Q3): submit -> AI verification on the mock provider, over HTTP against a throwaway MongoDB.
+// Slice 2 e2e (plan Q3): submit -> AI verification on the mock provider, through the gateway, with the activity-service
+// and the verification-service as separate apps on their own throwaway MongoDB databases (plan arch-microservices T8).
 //
 // How the AI is controlled: the AI and verification modules read process.env at boot and build the model through
 // createMultimodalModel(), and @nestjs/testing is not installed, so the provider cannot be overridden in a testing
-// module. Instead each app boots with AI_PROVIDER=mock (the real wiring, including the timeout decorator) and the
-// test replaces the mock *inside* the TimeoutMultimodalModel with a ControlModel that scripts outcomes
+// module. Instead each verification app boots with AI_PROVIDER=mock (the real wiring, including the timeout decorator)
+// and the test replaces the mock *inside* the TimeoutMultimodalModel with a ControlModel that scripts outcomes
 // (fixed score / provider down / malformed) and records every call tag. Everything else is production code.
 //
 // How the worker is driven: phases A and C run the real VerificationWorker (VERIFY_WORKER=on, VERIFY_POLL_MS=100,
 // small backoff) and poll over HTTP with a bounded waitFor. Phase B uses VERIFY_WORKER=off and calls the
 // VerificationService (onSubmitted / sweep / runJob) explicitly, so races are exact and not timing dependent.
 import type { INestApplication } from '@nestjs/common';
-import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
-import mongoose, { type Connection, Types } from 'mongoose';
+import { type Connection, Types } from 'mongoose';
+import { ServiceConfigError } from '../libs/common/config/service-env.js';
 import {
-  boot,
-  closeLeakedConnections,
-  DB_NAME,
+  bootStack,
   getJson,
   type Json,
-  KEY,
   makeJpeg,
-  MONGODB_URI,
   postActivity,
-  setEnv,
+  SERVICE_KEY,
+  type Stack,
+  typeIdOf,
   uniq,
-  urlOf,
   waitFor,
 } from './helpers/e2e.js';
-
-const restoreBase = setEnv({
-  UPLOAD_MAX_FILE_MB: '1',
-  UPLOAD_MAX_FILES: '6',
-  LOCATION_ENCRYPTION_KEY: KEY,
-});
-
-const appEnv = (over: Record<string, string | undefined> = {}) => ({
-  NODE_ENV: 'development',
-  JUTHOOR_DEV_PARTICIPANT: 'true',
-  LOCATION_ENCRYPTION_KEY: KEY,
-  MONGODB_URI,
-  ...over,
-});
 
 const DESCRIPTION = 'Zorblax planting description 9f3a';
 const SPECIES = 'Zorblaxspecies';
@@ -81,7 +65,7 @@ class ControlModel {
       imageCount: request.parts.filter((p) => p.type === 'image').length,
     });
     if (this.mode === 'down') {
-      const { ModelError } = await import('../src/modules/integration/ai/multimodal-model.js');
+      const { ModelError } = await import('../libs/integration/ai/multimodal-model.js');
       throw new ModelError('unavailable');
     }
     const forced = this.override?.(request.requestTag);
@@ -104,36 +88,52 @@ class ControlModel {
 }
 
 interface Harness {
-  app: INestApplication;
+  stack: Stack;
+  /** The verification-service instance this harness drives and whose AI model it scripts. */
+  verifier: INestApplication;
   base: string;
+  /** activity-service database */
   conn: Connection;
+  /** verification-service database */
+  vconn: Connection;
   model: ControlModel;
   accepted: string[];
+  acceptedEvents: { activityId: string; payload: Json }[];
   decided: { activityId: string; status: string }[];
 }
 
-async function bootHarness(): Promise<Harness> {
-  const app = await boot(appEnv());
-  const conn = app.get<Connection>(getConnectionToken());
-  const { MULTIMODAL_MODEL } = await import('../src/modules/integration/ai/multimodal-model.js');
-  const { MockMultimodalModel } = await import('../src/modules/integration/ai/mock-multimodal-model.js');
+async function controlModelFor(verifier: INestApplication): Promise<ControlModel> {
+  const { MULTIMODAL_MODEL } = await import('../libs/integration/ai/multimodal-model.js');
+  const { MockMultimodalModel } = await import('../libs/integration/ai/mock-multimodal-model.js');
   const model = new ControlModel((mode, score) => new MockMultimodalModel({ mode, score }) as unknown as Model);
   // TimeoutMultimodalModel.inner is TypeScript-private only; swapping it keeps the real timeout decorator.
-  (app.get(MULTIMODAL_MODEL) as unknown as { inner: unknown }).inner = model;
-  const { EventsService } = await import('../src/common/events/events.service.js');
-  const events = app.get(EventsService);
-  const accepted: string[] = [];
-  const decided: { activityId: string; status: string }[] = [];
-  events.subscribe('ActivityAccepted', (e) => accepted.push(e.activityId));
-  events.subscribe('ActivityDecided', (e) => decided.push({ activityId: e.activityId, status: e.status }));
-  return { app, base: urlOf(app), conn, model, accepted, decided };
+  (verifier.get(MULTIMODAL_MODEL) as unknown as { inner: unknown }).inner = model;
+  return model;
 }
 
-async function seed(h: Harness): Promise<void> {
-  const { seedActivityTypes } = await import('../src/dev/seed.js');
-  await seedActivityTypes(h.app.get(getModelToken('ActivityType')));
-  const tree = await h.conn.collection('activityTypes').findOne({ code: 'TREE_PLANTING' });
-  treeTypeId = String(tree!._id);
+async function bootHarness(processEnv: Record<string, string | undefined>): Promise<Harness> {
+  const stack = await bootStack({ processEnv });
+  const model = await controlModelFor(stack.verification[0]!);
+  const accepted: string[] = [];
+  const acceptedEvents: { activityId: string; payload: Json }[] = [];
+  const decided: { activityId: string; status: string }[] = [];
+  stack.bus.subscribe('ActivityAccepted', (e) => {
+    accepted.push(e.activityId);
+    acceptedEvents.push({ activityId: e.activityId, payload: e.payload });
+  });
+  stack.bus.subscribe('ActivityDecided', (e) => decided.push({ activityId: e.activityId, status: e.payload.status }));
+  treeTypeId = await typeIdOf(stack, 'TREE_PLANTING');
+  return {
+    stack,
+    verifier: stack.verification[0]!,
+    base: stack.gw,
+    conn: stack.activityConn,
+    vconn: stack.verificationConn,
+    model,
+    accepted,
+    acceptedEvents,
+    decided,
+  };
 }
 
 const submit = async (h: Harness, over: Record<string, unknown> = {}) => {
@@ -147,9 +147,22 @@ const finalStatus = (h: Harness, id: string, wanted: string[]) =>
     () => statusOf(h, id),
     (a) => wanted.includes(a.status),
   );
-const auditOf = (h: Harness, id: string) => h.conn.collection('auditEntries').find({ recordId: id }).toArray();
+/**
+ * The activity's outbox is eventually published (plan step 2): waits until every entry is marked published, so event
+ * assertions after it are exact. Decisions reach the activity through the relay and the consumers, never directly.
+ */
+const drained = (h: Harness, id: string) =>
+  waitFor(
+    async () => {
+      const a = await h.conn.collection('activities').findOne({ _id: new Types.ObjectId(id) });
+      const entries = (a?.outbox ?? []) as { publishedAt: Date | null }[];
+      return entries.length > 0 && entries.every((e) => e.publishedAt);
+    },
+    (done) => done,
+  );
+const auditOf = (h: Harness, id: string) => h.vconn.collection('auditEntries').find({ recordId: id }).toArray();
 const jobsOf = (h: Harness, id: string) =>
-  h.conn
+  h.vconn
     .collection('verificationJobs')
     .find({ activityId: new Types.ObjectId(id) })
     .toArray();
@@ -158,37 +171,57 @@ beforeAll(async () => {
   jpeg = await makeJpeg();
 });
 
-afterAll(async () => {
-  restoreBase();
-  // All phases share one random database; drop it with a short-lived connection.
-  expect(DB_NAME).toMatch(/^juthoor_e2e_[0-9a-f]{12}$/);
-  const c = await mongoose.createConnection(MONGODB_URI).asPromise();
-  try {
-    await c.dropDatabase();
-  } finally {
-    await c.close();
-  }
-});
-
 describe('phase A: real worker, mock provider (AC 14-18, 24, 25, 30)', () => {
   let h: Harness;
-  let restore: () => void;
   beforeAll(async () => {
-    restore = setEnv({
-      AI_PROVIDER: 'mock',
+    h = await bootHarness({
       VERIFY_WORKER: 'on',
       VERIFY_POLL_MS: '100',
       VERIFY_BACKOFF_BASE_MS: '50',
       VERIFY_MAX_ATTEMPTS: '10',
     });
-    h = await bootHarness();
-    await seed(h);
   }, 60_000);
   afterAll(async () => {
-    await h?.app.close();
-    restore();
+    await h?.stack.close();
   });
   beforeEach(() => h.model.reset());
+
+  it('decides an OTHER activity with and without a quantity on the mock provider (CR-001)', async () => {
+    const other = await h.conn.collection('activityTypes').findOne({ code: 'OTHER' });
+    const base = { activityTypeId: String(other!._id), answers: { activityName: 'Mangrove seed collection' } };
+    const noQty = await submit(h, { ...base, amount: undefined });
+    const withQty = await submit(h, { ...base, amount: { value: 3, unit: 'bags' } });
+    const a = await finalStatus(h, noQty, DECIDED);
+    const b = await finalStatus(h, withQty, DECIDED);
+    expect(a.status).toBe('accepted');
+    expect(a.amount).toBeNull();
+    expect(a.acceptedAmount).toBeNull();
+    expect(a.answers[0]).toMatchObject({ key: 'activityName', value: 'Mangrove seed collection' });
+    expect(b.status).toBe('accepted');
+    expect(b.acceptedAmount).toEqual({ value: 3, unit: 'bags' });
+  });
+
+  it('publishes ActivityAccepted on the EventBus for category "other" with amount null and no extra fields (FR-043-045, FR-046)', async () => {
+    const other = await h.conn.collection('activityTypes').findOne({ code: 'OTHER' });
+    const id = await submit(h, {
+      activityTypeId: String(other!._id),
+      answers: { activityName: 'Mangrove seed collection' },
+      amount: undefined,
+    });
+    expect((await finalStatus(h, id, DECIDED)).status).toBe('accepted');
+    await drained(h, id);
+    const events = h.acceptedEvents.filter((e) => e.activityId === id);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.payload).toEqual({
+      userId: expect.stringMatching(/^[a-f0-9]{24}$/),
+      activityTypeCode: 'OTHER',
+      category: 'other',
+      amount: null,
+      doneAt: expect.any(String),
+    });
+    // No description, answers, emirate or area on the wire (NFR-004, NFR-007).
+    expect(JSON.stringify(events[0])).not.toMatch(/Mangrove|Zorb|Dubai/);
+  });
 
   it('accepts a high score, audits once with versions and no personal data, publishes Accepted once (FR-026, FR-054, AC 14-18, 24, 30)', async () => {
     const started = Date.now();
@@ -228,6 +261,7 @@ describe('phase A: real worker, mock provider (AC 14-18, 24, 25, 30)', () => {
     }
 
     // AC 17: ActivityAccepted once for this activity; ActivityDecided once.
+    await drained(h, id);
     expect(h.accepted.filter((x) => x === id)).toHaveLength(1);
     expect(h.decided.filter((x) => x.activityId === id)).toEqual([{ activityId: id, status: 'accepted' }]);
     const jobs = await jobsOf(h, id);
@@ -243,6 +277,7 @@ describe('phase A: real worker, mock provider (AC 14-18, 24, 25, 30)', () => {
     expect(a.resultReasonCode).toBe('verification.evidenceUnclear');
     expect(a.acceptedAmount).toBeNull();
     expect(await auditOf(h, id)).toHaveLength(1);
+    await drained(h, id);
     expect(h.accepted).not.toContain(id);
     expect(h.decided.filter((x) => x.activityId === id).map((x) => x.status)).toEqual(['returned_for_correction']);
   });
@@ -252,7 +287,8 @@ describe('phase A: real worker, mock provider (AC 14-18, 24, 25, 30)', () => {
     const id = await submit(h);
     const a = await finalStatus(h, id, DECIDED);
     expect(a.status).toBe('rejected');
-    expect(a.resultReasonCode).toBe('verification.evidenceUnrelated');
+    // Fix 6 (FR-027): the specific cause is recorded instead of the generic evidenceUnrelated fallback.
+    expect(a.resultReasonCode).toBe('verification.lowRelevance');
     expect(a.acceptedAmount).toBeNull();
     expect(h.accepted).not.toContain(id);
     expect((await auditOf(h, id)).filter((e) => e.action === 'verification.decision')).toHaveLength(1);
@@ -297,6 +333,7 @@ describe('phase A: real worker, mock provider (AC 14-18, 24, 25, 30)', () => {
       'accepted',
     ]);
     expect((await auditOf(h, id)).filter((e) => e.action === 'verification.decision')).toHaveLength(1);
+    await drained(h, id);
     expect(h.accepted.filter((x) => x === id)).toHaveLength(1); // no duplicate Accepted on the retry path
     const jobs = await jobsOf(h, id);
     expect(jobs).toHaveLength(1); // no second job
@@ -349,21 +386,16 @@ describe('phase A: real worker, mock provider (AC 14-18, 24, 25, 30)', () => {
 
 describe('phase C: retries exhausted (FR-028, Q-E4, AC 16)', () => {
   let h: Harness;
-  let restore: () => void;
   beforeAll(async () => {
-    restore = setEnv({
-      AI_PROVIDER: 'mock',
+    h = await bootHarness({
       VERIFY_WORKER: 'on',
       VERIFY_POLL_MS: '100',
       VERIFY_BACKOFF_BASE_MS: '0',
       VERIFY_MAX_ATTEMPTS: '2',
     });
-    h = await bootHarness();
-    await seed(h);
   }, 60_000);
   afterAll(async () => {
-    await h?.app.close();
-    restore();
+    await h?.stack.close();
   });
 
   it('ends in pending_technical_processing / processing.failedPermanently and stops retrying (FR-028)', async () => {
@@ -377,9 +409,9 @@ describe('phase C: retries exhausted (FR-028, Q-E4, AC 16)', () => {
     expect(a.acceptedAmount).toBeNull();
     const job = (await jobsOf(h, id))[0];
     expect(job).toMatchObject({ state: 'exhausted', attempts: 2, lastErrorCode: 'ai.unavailable' });
-    expect(h.model.calls).toHaveLength(2);
+    expect(h.model.calls).toHaveLength(6); // 2 attempts x (1 call + 2 transient retries)
     await new Promise((r) => setTimeout(r, 350)); // a few sweeps: an exhausted job is not claimed again
-    expect(h.model.calls).toHaveLength(2);
+    expect(h.model.calls).toHaveLength(6);
     expect((await statusOf(h, id)).status).toBe('pending_technical_processing');
     expect(await auditOf(h, id)).toHaveLength(0);
     expect(h.accepted).not.toContain(id);
@@ -389,17 +421,14 @@ describe('phase C: retries exhausted (FR-028, Q-E4, AC 16)', () => {
 describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-015, FR-028, FR-054, AC 16-18)', () => {
   let h1: Harness;
   let h2: Harness;
-  let restore: () => void;
   beforeAll(async () => {
-    restore = setEnv({ AI_PROVIDER: 'mock', VERIFY_WORKER: 'off', VERIFY_BACKOFF_BASE_MS: '0' });
-    h1 = await bootHarness();
-    h2 = await bootHarness(); // a second instance on the same database (NFR-027)
-    await seed(h1);
+    h1 = await bootHarness({ VERIFY_WORKER: 'off', VERIFY_BACKOFF_BASE_MS: '0' });
+    // a second verification-service instance on the same database and bus, with its own scripted model (NFR-027)
+    const second = await h1.stack.startVerification();
+    h2 = { ...h1, verifier: second, model: await controlModelFor(second) };
   }, 60_000);
   afterAll(async () => {
-    await h1?.app.close();
-    await h2?.app.close();
-    restore();
+    await h1?.stack.close();
   });
   beforeEach(() => {
     h1.model.reset();
@@ -407,26 +436,37 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
   });
 
   const svc = async (h: Harness) => {
-    const { VerificationService } = await import('../src/modules/verification/verification.service.js');
-    return h.app.get(VerificationService);
+    const { VerificationService } =
+      await import('../apps/verification-service/src/verification/verification.service.js');
+    return h.verifier.get(VerificationService);
   };
   const totalCalls = () => h1.model.calls.length + h2.model.calls.length;
-  const acceptedFor = (id: string) => [...h1.accepted, ...h2.accepted].filter((x) => x === id).length;
+  const acceptedFor = (id: string) => h1.accepted.filter((x) => x === id).length; // one bus shared by both instances
   const decisions = async (id: string) => (await auditOf(h1, id)).filter((e) => e.action === 'verification.decision');
+
+  /** ActivitySubmitted reaches the consumer through the outbox relay: wait until the (idle) job exists. */
+  const jobQueued = (id: string) =>
+    waitFor(
+      () => jobsOf(h1, id),
+      (jobs) => jobs.length === 1,
+    );
 
   it('with the worker off a submission stays submitted until the service is driven', async () => {
     const id = await submit(h1);
+    await jobQueued(id); // the consumer only enqueues; nothing claims the job
     expect((await statusOf(h1, id)).status).toBe('submitted');
     expect(totalCalls()).toBe(0);
     await (await svc(h1)).sweep();
-    expect((await statusOf(h1, id)).status).toBe('accepted');
+    expect((await finalStatus(h1, id, DECIDED)).status).toBe('accepted');
   });
 
   it('two instances sweeping at once produce one decision, one audit entry, one Accepted (FR-015, FR-028, FR-054)', async () => {
     const id = await submit(h1);
+    await jobQueued(id);
     const [p1, p2] = await Promise.all([(await svc(h1)).sweep(), (await svc(h2)).sweep()]);
     expect(p1 + p2).toBe(1); // exactly one claim of the single job
-    expect((await statusOf(h1, id)).status).toBe('accepted');
+    expect((await finalStatus(h1, id, DECIDED)).status).toBe('accepted');
+    await drained(h1, id);
     expect(await decisions(id)).toHaveLength(1);
     expect(acceptedFor(id)).toBe(1);
     expect(totalCalls()).toBe(2); // one agent run: evidence + claim
@@ -437,7 +477,8 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
     const id = await submit(h1);
     const [a, b] = [await svc(h1), await svc(h2)];
     await Promise.all([a.onSubmitted(id), b.onSubmitted(id), a.onSubmitted(id)]);
-    expect((await statusOf(h1, id)).status).toBe('accepted');
+    expect((await finalStatus(h1, id, DECIDED)).status).toBe('accepted');
+    await drained(h1, id);
     expect(totalCalls()).toBe(2);
     expect(await auditOf(h1, id)).toHaveLength(1);
     expect(acceptedFor(id)).toBe(1);
@@ -445,8 +486,8 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
 
   it('a duplicate run of the same job (lease expiry race) decides and audits once (FR-028, FR-054)', async () => {
     const id = await submit(h1);
-    const { JOB_STORE } = await import('../src/modules/verification/job-store.js');
-    const store = h1.app.get<{
+    const { JOB_STORE } = await import('../apps/verification-service/src/verification/job-store.js');
+    const store = h1.verifier.get<{
       enqueue(id: string, now: Date): Promise<boolean>;
       claimOne(id: string, now: Date, leaseMs: number): Promise<unknown>;
     }>(JOB_STORE);
@@ -458,12 +499,13 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
     expect(job.attempts).toBe(1);
     const [a, b] = [await svc(h1), await svc(h2)];
     await Promise.all([a.runJob(job), b.runJob(job)]);
-    const act = await statusOf(h1, id);
+    const act = await finalStatus(h1, id, DECIDED);
     expect(act.status).toBe('accepted');
+    await drained(h1, id);
     expect(act.statusHistory.map((s: Json) => s.to)).toEqual(['submitted', 'accepted']);
     expect(await decisions(id)).toHaveLength(1);
     expect(acceptedFor(id)).toBe(1);
-    expect([...h1.decided, ...h2.decided].filter((d) => d.activityId === id)).toHaveLength(1);
+    expect(h1.decided.filter((d) => d.activityId === id)).toHaveLength(1);
     // Re-running after the decision is a no-op: no AI call, no entry, no event.
     const callsBefore = totalCalls();
     await a.runJob(job);
@@ -483,9 +525,11 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
         : undefined;
     const id = await submit(h1);
     const s = await svc(h1);
+    await jobQueued(id);
     await s.sweep();
     await s.sweep();
-    expect((await statusOf(h1, id)).status).toBe('returned_for_correction'); // hard flag caps at 0.6
+    expect((await finalStatus(h1, id, DECIDED)).status).toBe('returned_for_correction'); // hard flag caps at 0.6
+    await drained(h1, id);
     const entries = await auditOf(h1, id);
     expect(entries.filter((e) => e.action === 'verification.decision')).toHaveLength(1);
     const flags = entries.filter((e) => e.action === 'verification.aiFlag');
@@ -496,57 +540,41 @@ describe('phase B: explicit driving, duplicate processing and racing sweeps (FR-
 });
 
 describe('provider guard at boot (NFR-009, ADR-0012, AC 32)', () => {
-  const vars = {
-    LOCATION_ENCRYPTION_KEY: KEY,
+  // verification-service validates its configuration before anything listens, so nothing needs cleaning up.
+  const env = (over: Record<string, string | undefined>) => ({
+    NODE_ENV: 'development',
+    MONGODB_URI: 'mongodb://127.0.0.1:27017/juthoor_never_connected',
+    INTERNAL_SERVICE_KEY: SERVICE_KEY,
+    ACTIVITY_SERVICE_URL: 'http://127.0.0.1:3001',
     GEMINI_API_KEY: 'fake-key-never-used',
     AI_MODEL: 'fake-model',
     VERIFY_WORKER: 'off',
-  };
-  const bootEnv = (nodeEnv: string | undefined) => ({
-    ...(nodeEnv ? { NODE_ENV: nodeEnv } : {}),
-    LOCATION_ENCRYPTION_KEY: KEY,
-    MONGODB_URI,
+    ...over,
   });
+  const boot = async (over: Record<string, string | undefined>) => {
+    const { createVerificationServiceApp } =
+      await import('../apps/verification-service/src/verification-service.bootstrap.js');
+    const { InMemoryEventBus } = await import('../libs/messaging/index.js');
+    return createVerificationServiceApp(env(over), { eventBus: new InMemoryEventBus(), logger: false });
+  };
 
   it('refuses to boot with NODE_ENV=production and AI_PROVIDER=gemini', async () => {
-    const restore = setEnv({ ...vars, NODE_ENV: 'production', AI_PROVIDER: 'gemini' });
-    try {
-      await expect(boot(bootEnv('production'), false)).rejects.toThrow(/AI_PROVIDER/);
-    } finally {
-      restore();
-      await closeLeakedConnections();
-    }
+    await expect(boot({ NODE_ENV: 'production', AI_PROVIDER: 'gemini' })).rejects.toThrow(/AI_PROVIDER/);
   }, 30_000);
 
   it('refuses to boot with NODE_ENV unset and AI_PROVIDER=gemini', async () => {
-    const restore = setEnv({ ...vars, NODE_ENV: undefined, AI_PROVIDER: 'gemini' });
-    try {
-      await expect(boot(bootEnv(undefined), false)).rejects.toThrow(/AI_PROVIDER/);
-    } finally {
-      restore();
-      await closeLeakedConnections();
-    }
+    await expect(boot({ NODE_ENV: undefined, AI_PROVIDER: 'gemini' })).rejects.toThrow(/AI_PROVIDER/);
   }, 30_000);
 
-  it('boots in production with AI_PROVIDER=mock', async () => {
-    const restore = setEnv({ ...vars, NODE_ENV: 'production', AI_PROVIDER: 'mock' });
-    let app: INestApplication | undefined;
-    try {
-      app = await boot(bootEnv('production'));
-      expect((await fetch(`${urlOf(app)}api/activity-types`)).status).toBe(200);
-    } finally {
-      await app?.close();
-      restore();
-    }
+  it('accepts AI_PROVIDER=mock in production: only the transport rules (TLS, https) stop this plaintext test boot', async () => {
+    const err = await boot({ NODE_ENV: 'production', AI_PROVIDER: 'mock' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ServiceConfigError);
+    const problems = (err as ServiceConfigError).problems.join(' | ');
+    expect(problems).not.toMatch(/AI_PROVIDER/);
+    expect(problems).toMatch(/TLS/); // production serves HTTPS only (NFR-005)
   }, 30_000);
 
   it('fails config validation for gemini without GEMINI_API_KEY even in development', async () => {
-    const restore = setEnv({ ...vars, NODE_ENV: 'development', AI_PROVIDER: 'gemini', GEMINI_API_KEY: undefined });
-    try {
-      await expect(boot(bootEnv('development'), false)).rejects.toThrow(/GEMINI_API_KEY/);
-    } finally {
-      restore();
-      await closeLeakedConnections();
-    }
+    await expect(boot({ AI_PROVIDER: 'gemini', GEMINI_API_KEY: undefined })).rejects.toThrow(/GEMINI_API_KEY/);
   }, 30_000);
 });

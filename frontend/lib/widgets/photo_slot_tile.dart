@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../models/activity_models.dart';
 import '../services/device_services.dart';
+import '../theme/app_theme.dart';
+import '../theme/breakpoints.dart';
 
 /// Localised name of a photo kind (photo, before, after, receipt).
 String photoKindLabel(AppLocalizations l10n, String kind) => switch (kind) {
@@ -71,52 +73,70 @@ class PhotoSlotTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final name = photoKindLabel(l10n, kind);
     final label =
         required ? l10n.photoSlotRequired(name) : l10n.photoSlotOptional(name);
-    final status = photo != null ? l10n.photoAddedLabel : l10n.addPhoto;
+    final added = photo != null;
+    final status = added ? l10n.photoAddedLabel : l10n.addPhoto;
+    final radius = BorderRadius.circular(AppTheme.radiusControl);
     return Semantics(
       button: true,
       label: '$label, $status',
       excludeSemantics: true,
       onTap: () => _open(context),
-      child: InkWell(
-        onTap: () => _open(context),
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 64),
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
-          decoration: BoxDecoration(
-            color: const Color(0xFF18241C),
-            border: Border.all(color: const Color(0xFF3A4A3F)),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              if (photo != null)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 12),
-                  child: ClipRRect(
+      child: Material(
+        color: scheme.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: scheme.outline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _open(context),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 72),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.all(Gap.s + 4),
+              child: Row(
+                children: [
+                  ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.memory(
-                      photo!.bytes,
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          const SizedBox(width: 48, height: 48),
+                    child: SizedBox(
+                      width: 56,
+                      height: 56,
+                      child: added
+                          ? Image.memory(
+                              photo!.bytes,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => ColoredBox(
+                                  color: scheme.surfaceContainerHigh),
+                            )
+                          : ColoredBox(
+                              color: scheme.surfaceContainerHigh,
+                              child: Icon(Icons.add_a_photo_outlined,
+                                  color: scheme.onSurfaceVariant),
+                            ),
                     ),
                   ),
-                ),
-              Expanded(child: Text(label)),
-              Text(
-                status,
-                style: const TextStyle(
-                  color: Color(0xFF4FB27A),
-                  fontWeight: FontWeight.w600,
-                ),
+                  const SizedBox(width: Gap.m - 4),
+                  Expanded(
+                      child: Text(label, style: theme.textTheme.bodyLarge)),
+                  const SizedBox(width: Gap.s),
+                  if (added)
+                    Icon(Icons.check_circle, size: 20, color: scheme.primary),
+                  if (added) const SizedBox(width: Gap.xs),
+                  Flexible(
+                    child: Text(
+                      status,
+                      style: theme.textTheme.labelLarge
+                          ?.copyWith(color: scheme.primary),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

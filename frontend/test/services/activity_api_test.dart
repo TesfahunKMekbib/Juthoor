@@ -174,6 +174,59 @@ void main() {
             .having((e) => e.status, 'status', 0)));
   });
 
+  test('429 carries Retry-After seconds into the exception', () async {
+    http.Response reply(Map<String, String> headers) => http.Response(
+          jsonEncode({'code': 'request.rateLimited', 'message': 'slow down'}),
+          429,
+          headers: {'content-type': 'application/json', ...headers},
+        );
+    Future<ApiException> fail(Map<String, String> headers) async {
+      final api = HttpActivityApi(
+        baseUrl: 'http://h',
+        client: MockClient((r) async => reply(headers)),
+      );
+      try {
+        await api.listActivities();
+      } on ApiException catch (e) {
+        return e;
+      }
+      throw StateError('expected ApiException');
+    }
+
+    final present = await fail({'retry-after': '12'});
+    expect(present.status, 429);
+    expect(present.code, 'request.rateLimited');
+    expect(present.retryAfterSeconds, 12);
+    expect(present.messageParams, {'retryAfterSeconds': 12});
+
+    expect((await fail({})).retryAfterSeconds, isNull);
+    expect(
+        (await fail({'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT'}))
+            .retryAfterSeconds,
+        isNull);
+    expect((await fail({'retry-after': '-4'})).messageParams, isEmpty);
+  });
+
+  test('gateway statuses without a code body get gateway codes', () async {
+    for (final (status, code) in [
+      (429, 'request.rateLimited'),
+      (503, 'service.unavailable'),
+      (504, 'service.timeout'),
+      (413, 'upload.tooLarge'),
+      (404, 'resource.notFound'),
+    ]) {
+      final api = HttpActivityApi(
+        baseUrl: 'http://h',
+        client: MockClient((r) async => http.Response('', status)),
+      );
+      await expectLater(
+          api.listActivities(),
+          throwsA(isA<ApiException>()
+              .having((e) => e.status, 'status', status)
+              .having((e) => e.code, 'code', code)));
+    }
+  });
+
   test('lists and reads activities (FR-017)', () async {
     final api = HttpActivityApi(
       baseUrl: 'http://h',

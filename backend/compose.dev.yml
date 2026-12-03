@@ -1,0 +1,66 @@
+# Local DEVELOPMENT override for the Flutter app and demos (plan arch-microservices section 5.4). NOT a deployment.
+#
+#   docker compose --env-file .env.compose -f compose.yml -f compose.dev.yml up -d --build --wait
+#
+# Why it exists: the production posture (compose.yml alone) has no participant identity yet (FR-001 login is a later
+# task), the dev participant is stripped from the production image (ADR-0010) and the activity catalogue can only be
+# seeded by the dev-only seed. So, for local use only, this file:
+#   - builds the gateway and activity-service from the `runtime-dev` image target (keeps apps/*/src/dev);
+#   - runs those two with NODE_ENV=development, and the gateway with JUTHOOR_DEV_PARTICIPANT=true (every response
+#     carries X-Juthoor-Dev-Participant: true);
+#   - serves the gateway as plain HTTP on 127.0.0.1:3000 so the Flutter default API_BASE_URL works (Android emulator:
+#     http://10.0.2.2:3000; physical device: `adb reverse tcp:3000 tcp:3000`). The gateway still reaches the
+#     services over verified HTTPS (the dev CA is added with NODE_EXTRA_CA_CERTS);
+#   - allows browser calls from the Flutter web dev server (CORS_ALLOWED_ORIGINS, http://localhost:8080);
+#   - seeds the activity types once (`seed` service).
+# Everything else is unchanged: TLS to Kafka, MongoDB, MinIO and between the services, SCRAM and ACLs, one published
+# port bound to loopback. Do not use this file anywhere that is reachable by other people.
+services:
+  seed:
+    build:
+      context: .
+      dockerfile: apps/activity-service/Dockerfile
+      target: runtime-dev
+    image: juthoor/activity-service:dev
+    entrypoint: ["/nodejs/bin/node", "dist/apps/activity-service/src/dev/seed.js"]
+    environment:
+      NODE_ENV: development
+      MONGODB_URI: mongodb://activity_service:${MONGO_ACTIVITY_PASSWORD:?set it in .env.compose}@mongo-activity:27017/juthoor_activity?tls=true&tlsCAFile=/certs/ca.pem&authSource=juthoor_activity
+    volumes:
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: activity-service }
+    tmpfs: ["/tmp"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    depends_on:
+      mongo-activity: { condition: service_healthy }
+    networks: [internal]
+
+  activity-service:
+    build:
+      target: runtime-dev
+    image: juthoor/activity-service:dev
+    environment:
+      NODE_ENV: development
+    depends_on:
+      seed: { condition: service_completed_successfully }
+
+  api-gateway:
+    build:
+      target: runtime-dev
+    image: juthoor/api-gateway:dev
+    environment:
+      NODE_ENV: development
+      JUTHOOR_DEV_PARTICIPANT: "true"
+      # Flutter web dev server (`flutter run -d chrome --web-port 8080`): exact origins allowed to call the gateway.
+      CORS_ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+      # Plain HTTP towards the app; the CA is trusted through Node's extra CA store instead of TLS_CA_FILE.
+      TLS_CA_FILE: ""
+      TLS_CERT_FILE: ""
+      TLS_KEY_FILE: ""
+      NODE_EXTRA_CA_CERTS: /certs/ca.pem

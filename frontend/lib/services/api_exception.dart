@@ -27,12 +27,38 @@ class ApiException implements Exception {
   final String code;
   final String? message;
   final List<FieldError> fieldErrors;
+
+  /// Seconds from the `Retry-After` header (429), when present and valid.
+  final int? retryAfterSeconds;
   const ApiException({
     required this.status,
     required this.code,
     this.message,
     this.fieldErrors = const [],
+    this.retryAfterSeconds,
   });
+
+  /// Parameters for the localised message of [code].
+  Map<String, dynamic> get messageParams => retryAfterSeconds == null
+      ? const {}
+      : {'retryAfterSeconds': retryAfterSeconds};
+
+  /// Parses a `Retry-After` value given in seconds; null when missing or not
+  /// a sensible positive number (1 to 3600).
+  static int? parseRetryAfter(String? value) {
+    final n = int.tryParse(value?.trim() ?? '');
+    return n != null && n >= 1 && n <= 3600 ? n : null;
+  }
+
+  /// Gateway code for [status] when the body carries no `code`.
+  static String codeForStatus(int status) => switch (status) {
+        429 => 'request.rateLimited',
+        503 => 'service.unavailable',
+        504 => 'service.timeout',
+        413 => 'upload.tooLarge',
+        404 => 'resource.notFound',
+        _ => 'unknown',
+      };
 
   /// Code used when the server could not be reached.
   static const networkCode = 'network.unavailable';
