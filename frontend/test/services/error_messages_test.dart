@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:juthoor/l10n/app_localizations_ar.dart';
 import 'package:juthoor/l10n/app_localizations_en.dart';
+import 'package:juthoor/services/api_exception.dart';
 import 'package:juthoor/services/error_messages.dart';
 
 /// Every code in plan section 1 (FR-023, NFR-016).
@@ -52,6 +53,10 @@ const planCodes = [
   'verification.notEnvironmental',
   'processing.retrying',
   'processing.failedPermanently',
+  'request.rateLimited',
+  'service.unavailable',
+  'service.timeout',
+  'resource.notFound',
 ];
 
 void main() {
@@ -81,5 +86,64 @@ void main() {
     expect(messageForCode(en, 'amount.outOfRange', params),
         'Enter between 1 and 50 trees.');
     expect(messageForCode(ar, 'amount.outOfRange', params), contains('أشجار'));
+  });
+
+  group('gateway codes', () {
+    test('rate limit message includes the Retry-After seconds', () {
+      expect(
+          messageForCode(en, 'request.rateLimited', {'retryAfterSeconds': 30}),
+          'Too many attempts. Try again in 30 seconds.');
+      expect(
+          messageForCode(en, 'request.rateLimited', {'retryAfterSeconds': 1}),
+          'Too many attempts. Try again in 1 second.');
+      expect(
+          messageForCode(ar, 'request.rateLimited', {'retryAfterSeconds': 30}),
+          contains('30'));
+    });
+
+    test('rate limit message has no number when Retry-After is missing', () {
+      for (final p in [
+        <String, dynamic>{},
+        {'retryAfterSeconds': null},
+        {'retryAfterSeconds': 0},
+        {'retryAfterSeconds': 'abc'},
+      ]) {
+        expect(messageForCode(en, 'request.rateLimited', p),
+            en.errRateLimitedNoWait);
+        expect(messageForCode(ar, 'request.rateLimited', p),
+            ar.errRateLimitedNoWait);
+      }
+      expect(en.errRateLimitedNoWait, isNot(contains(RegExp(r'\d'))));
+    });
+
+    test('Retry-After parsing accepts seconds and rejects the rest', () {
+      expect(ApiException.parseRetryAfter('12'), 12);
+      expect(ApiException.parseRetryAfter(' 5 '), 5);
+      expect(ApiException.parseRetryAfter(null), isNull);
+      expect(ApiException.parseRetryAfter(''), isNull);
+      expect(ApiException.parseRetryAfter('soon'), isNull);
+      expect(ApiException.parseRetryAfter('-3'), isNull);
+      expect(ApiException.parseRetryAfter('0'), isNull);
+      expect(ApiException.parseRetryAfter('1e9'), isNull);
+      expect(ApiException.parseRetryAfter('99999'), isNull);
+    });
+
+    test('statuses map to gateway codes when the body has no code', () {
+      expect(ApiException.codeForStatus(429), 'request.rateLimited');
+      expect(ApiException.codeForStatus(503), 'service.unavailable');
+      expect(ApiException.codeForStatus(504), 'service.timeout');
+      expect(ApiException.codeForStatus(413), 'upload.tooLarge');
+      expect(ApiException.codeForStatus(404), 'resource.notFound');
+      expect(ApiException.codeForStatus(502), 'unknown');
+    });
+
+    test('503, 504, 413 and gateway 404 have their own text', () {
+      expect(
+          messageForCode(en, 'service.unavailable'), en.errServiceUnavailable);
+      expect(messageForCode(en, 'service.timeout'), en.errServiceTimeout);
+      expect(messageForCode(en, 'upload.tooLarge'),
+          'The photos are too large. Use fewer or smaller photos.');
+      expect(messageForCode(en, 'resource.notFound'), en.errActivityNotFound);
+    });
   });
 }

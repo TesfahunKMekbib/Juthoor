@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart' show DateFormat;
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
@@ -7,25 +7,19 @@ import '../models/activity_models.dart';
 import '../services/activity_api.dart';
 import '../services/api_exception.dart';
 import '../services/error_messages.dart';
+import '../theme/app_theme.dart';
+import '../theme/breakpoints.dart';
+import '../widgets/activity_tile.dart';
+import '../widgets/app_card.dart';
+import '../widgets/page_body.dart';
+import '../widgets/state_views.dart';
 import 'activity_status_screen.dart';
 import 'my_activities_screen.dart';
 import 'record_activity_screen.dart';
 
-/// ---------- Theme colors ----------
-class AppColors {
-  static const bg = Color(0xFF0E1712);
-  static const card = Color(0xFF15211A);
-  static const border = Color(0xFF2A3A31);
-  static const green = Color(0xFF3E8C5E);
-  static const greenBright = Color(0xFF4FB27A);
-  static const progressTrack = Color(0xFF5E9C78);
-  static const progressFill = Color(0xFFEADBA8);
-  static const textPrimary = Colors.white;
-  static const textSecondary = Color(0xFF9BA8A0);
-}
-
-/// ---------- Shell with bottom navigation ----------
-/// Only implemented destinations are shown (Home, Activities).
+/// App shell. Only implemented destinations are shown (Home, Activities).
+/// Compact windows get a bottom NavigationBar; medium and expanded windows
+/// get a NavigationRail (extended with labels beside it from 1200 dp).
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -39,83 +33,80 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final tabs = [l10n.tabHome, l10n.tabActivities];
-    return Scaffold(
-      body: SafeArea(
-        child: _index == 0
-            ? HomePage(onViewAll: () => setState(() => _index = 1))
-            : const MyActivitiesScreen(),
-      ),
-      bottomNavigationBar: _BottomNav(
-        tabs: tabs,
-        currentIndex: _index,
-        onTap: (i) => setState(() => _index = i),
-      ),
+    final theme = Theme.of(context);
+    final size = WindowSize.ofContext(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final content = _index == 0
+        ? HomePage(onViewAll: () => setState(() => _index = 1))
+        : const MyActivitiesScreen();
+    final overlay = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: theme.brightness == Brightness.light
+          ? Brightness.dark
+          : Brightness.light,
+      statusBarBrightness: theme.brightness,
     );
-  }
-}
 
-class _BottomNav extends StatelessWidget {
-  final List<String> tabs;
-  final int currentIndex;
-  final ValueChanged<int> onTap;
+    if (size == WindowSize.compact) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlay,
+        child: Scaffold(
+          body: SafeArea(child: content),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _index,
+            onDestinationSelected: (i) => setState(() => _index = i),
+            destinations: [
+              NavigationDestination(
+                icon: const Icon(Icons.home_outlined),
+                selectedIcon: const Icon(Icons.home),
+                label: l10n.tabHome,
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.checklist_outlined),
+                selectedIcon: const Icon(Icons.checklist),
+                label: l10n.tabActivities,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
-  const _BottomNav(
-      {required this.tabs, required this.currentIndex, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.bg,
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 56,
+    final extended = width >= 1200;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlay,
+      child: Scaffold(
+        body: SafeArea(
           child: Row(
-            children: List.generate(tabs.length, (i) {
-              final selected = i == currentIndex;
-              return Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: selected,
-                  excludeSemantics: true,
-                  label: tabs[i],
-                  onTap: () => onTap(i),
-                  child: InkWell(
-                    onTap: () => onTap(i),
-                    child: Column(
-                      children: [
-                        Container(
-                          height: 3,
-                          color: selected
-                              ? AppColors.greenBright
-                              : Colors.transparent,
-                        ),
-                        Expanded(
-                          child: Center(
-                            child: Text(
-                              tabs[i],
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: selected
-                                    ? AppColors.textPrimary
-                                    : AppColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              NavigationRail(
+                extended: extended,
+                labelType: extended
+                    ? NavigationRailLabelType.none
+                    : NavigationRailLabelType.all,
+                selectedIndex: _index,
+                onDestinationSelected: (i) => setState(() => _index = i),
+                leading: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      vertical: Gap.l, horizontal: Gap.m),
+                  child: _Brand(extended: extended),
                 ),
-              );
-            }),
+                destinations: [
+                  NavigationRailDestination(
+                    icon: const Icon(Icons.home_outlined),
+                    selectedIcon: const Icon(Icons.home),
+                    label: Text(l10n.tabHome),
+                  ),
+                  NavigationRailDestination(
+                    icon: const Icon(Icons.checklist_outlined),
+                    selectedIcon: const Icon(Icons.checklist),
+                    label: Text(l10n.tabActivities),
+                  ),
+                ],
+              ),
+              Expanded(child: content),
+            ],
           ),
         ),
       ),
@@ -123,10 +114,39 @@ class _BottomNav extends StatelessWidget {
   }
 }
 
-/// ---------- Home page ----------
-/// Real data only: the participant's own activities from the backend list
-/// call (FR-017). No points, levels, challenges or impact figures are shown
-/// until those features exist.
+class _Brand extends StatelessWidget {
+  const _Brand({required this.extended});
+  final bool extended;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mark = Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: scheme.primary,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(Icons.eco, color: scheme.onPrimary),
+    );
+    if (!extended) return ExcludeSemantics(child: mark);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ExcludeSemantics(child: mark),
+        const SizedBox(width: Gap.s + 4),
+        Text(AppLocalizations.of(context).appTitle,
+            style: theme.textTheme.titleLarge),
+      ],
+    );
+  }
+}
+
+/// Home page. Real data only: the participant's own activities from the
+/// backend list call (FR-017). No points, levels, challenges or impact
+/// figures are shown until those features exist.
 class HomePage extends StatefulWidget {
   final VoidCallback? onViewAll;
   const HomePage({super.key, this.onViewAll});
@@ -140,6 +160,7 @@ class _HomePageState extends State<HomePage> {
 
   List<ActivityView>? items;
   String? errorCode;
+  Map<String, dynamic> errorParams = const {};
 
   @override
   void initState() {
@@ -154,7 +175,12 @@ class _HomePageState extends State<HomePage> {
       final r = await api.listActivities();
       if (mounted) setState(() => items = r);
     } on ApiException catch (e) {
-      if (mounted) setState(() => errorCode = e.code);
+      if (mounted) {
+        setState(() {
+          errorCode = e.code;
+          errorParams = e.messageParams;
+        });
+      }
     }
   }
 
@@ -166,314 +192,226 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return ListView(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 24),
+    final theme = Theme.of(context);
+    final wide = WindowSize.ofContext(context) == WindowSize.expanded;
+
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Header(title: l10n.appTitle, subtitle: l10n.homeSubtitle),
-        const SizedBox(height: 14),
-        _RecordButton(onPressed: () => _push(const RecordActivityScreen())),
-        ..._content(context, l10n),
+        Semantics(
+          header: true,
+          child: Text(l10n.appTitle, style: theme.textTheme.headlineSmall),
+        ),
+        const SizedBox(height: Gap.xs),
+        Text(l10n.homeSubtitle,
+            style: theme.textTheme.bodyLarge
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
       ],
+    );
+    final recordButton = FilledButton.icon(
+      onPressed: () => _push(const RecordActivityScreen()),
+      icon: const Icon(Icons.add),
+      label: Text(l10n.recordActivityButton),
+    );
+    final record = recordButton;
+
+    final list = items;
+    final hasItems = list != null && list.isNotEmpty;
+    final Widget summary = hasItems ? _Summary(items: list) : const SizedBox();
+    final Widget recent = _recent(context, l10n);
+
+    return RefreshIndicator(
+      onRefresh: load,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: PageBody(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (wide)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: header),
+                    const SizedBox(width: Gap.l),
+                    record,
+                  ],
+                )
+              else ...[
+                header,
+                const SizedBox(height: Gap.l),
+                record,
+              ],
+              const SizedBox(height: Gap.l),
+              if (wide && hasItems)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 4, child: summary),
+                    const SizedBox(width: Gap.l),
+                    Expanded(flex: 6, child: recent),
+                  ],
+                )
+              else ...[
+                if (hasItems) ...[summary, const SizedBox(height: Gap.l)],
+                recent,
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 
-  List<Widget> _content(BuildContext context, AppLocalizations l10n) {
+  Widget _recent(BuildContext context, AppLocalizations l10n) {
     if (errorCode != null) {
-      return [
-        const SizedBox(height: 24),
-        Text(messageForCode(l10n, errorCode!),
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textSecondary)),
-        const SizedBox(height: 12),
-        Center(
-          child: ElevatedButton(onPressed: load, child: Text(l10n.retry)),
+      return AppCard(
+        child: MessageView.error(
+          context,
+          message: messageForCode(l10n, errorCode!, errorParams),
+          onRetry: load,
         ),
-      ];
+      );
     }
     final list = items;
     if (list == null) {
-      return const [
-        SizedBox(height: 32),
-        Center(child: CircularProgressIndicator()),
-      ];
+      return const AppCard(child: LoadingView());
     }
     if (list.isEmpty) {
-      return [
-        const SizedBox(height: 24),
-        _InfoCard(title: l10n.homeEmptyTitle, subtitle: l10n.homeEmptyBody),
-      ];
+      return AppCard(
+        child: MessageView(
+          icon: Icons.eco_outlined,
+          title: l10n.homeEmptyTitle,
+          body: l10n.homeEmptyBody,
+        ),
+      );
     }
-    final locale = Localizations.localeOf(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(l10n.recentActivitiesTitle,
+            actionLabel: l10n.viewAllActivities, onAction: widget.onViewAll),
+        const SizedBox(height: Gap.s),
+        ActivityListCard(
+          children: [
+            for (final a in list.take(_recentCount))
+              ActivityTile(
+                activity: a,
+                onTap: () =>
+                    _push(ActivityStatusScreen(activityId: a.id, initial: a)),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Total and per-status counts, derived from the real list. Equal-width
+/// tiles, two per row: count first and large, label below.
+class _Summary extends StatelessWidget {
+  const _Summary({required this.items});
+  final List<ActivityView> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
     final counts = <ActivityStatus, int>{};
-    for (final a in list) {
+    for (final a in items) {
       counts[a.status] = (counts[a.status] ?? 0) + 1;
     }
-    return [
-      const SizedBox(height: 16),
-      Text(l10n.homeTotalActivities(list.length),
-          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-      const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final e in counts.entries)
-            Semantics(
-              label: l10n.homeStatusCountSemantics(
-                  statusLabel(l10n, e.key), e.value),
-              excludeSemantics: true,
-              child: _CountChip(status: e.key, count: e.value),
-            ),
-        ],
-      ),
-      _SectionTitle(l10n.recentActivitiesTitle,
-          actionLabel: l10n.viewAllActivities, onAction: widget.onViewAll),
-      for (final a in list.take(_recentCount)) ...[
-        _ActivityRow(
-          activity: a,
-          locale: locale,
-          onTap: () =>
-              _push(ActivityStatusScreen(activityId: a.id, initial: a)),
+    final entries = counts.entries.toList();
+    final rows = <Widget>[];
+    for (var i = 0; i < entries.length; i += 2) {
+      final pair = entries.skip(i).take(2).toList();
+      if (rows.isNotEmpty) rows.add(const SizedBox(height: Gap.s + 4));
+      rows.add(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                  child: _CountTile(status: pair[0].key, count: pair[0].value)),
+              const SizedBox(width: Gap.s + 4),
+              Expanded(
+                child: pair.length > 1
+                    ? _CountTile(status: pair[1].key, count: pair[1].value)
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 10),
-      ],
-    ];
-  }
-}
-
-/// ---------- Widgets ----------
-class _Header extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  const _Header({required this.title, required this.subtitle});
-
-  @override
-  Widget build(BuildContext context) {
+      );
+    }
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(title,
-            style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary)),
-        const SizedBox(height: 2),
-        Text(subtitle,
-            style: const TextStyle(
-                fontSize: 12.5, color: AppColors.textSecondary)),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Semantics(
+              header: true,
+              child: Text(l10n.homeTotalActivities(items.length),
+                  style: theme.textTheme.titleMedium),
+            ),
+          ),
+        ),
+        const SizedBox(height: Gap.s),
+        AppCard(
+          child: Padding(
+            padding: const EdgeInsets.all(Gap.m),
+            child: Column(children: rows),
+          ),
+        ),
       ],
     );
   }
 }
 
-class _CountChip extends StatelessWidget {
+class _CountTile extends StatelessWidget {
   final ActivityStatus status;
   final int count;
-  const _CountChip({required this.status, required this.count});
+  const _CountTile({required this.status, required this.count});
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Container(
-      padding:
-          const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(statusIcon(status), size: 16, color: statusColor(status)),
-          const SizedBox(width: 6),
-          Text('${statusLabel(l10n, status)} · $count',
-              style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary)),
-        ],
-      ),
-    );
-  }
-}
-
-class _ActivityRow extends StatelessWidget {
-  final ActivityView activity;
-  final Locale locale;
-  final VoidCallback onTap;
-  const _ActivityRow(
-      {required this.activity, required this.locale, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final name = activity.displayName(locale);
-    final status = statusLabel(l10n, activity.status);
-    final date = activity.submittedAt == null
-        ? ''
-        : DateFormat.yMd(locale.toString())
-            .format(activity.submittedAt!.toLocal());
+    final theme = Theme.of(context);
+    final c = statusColors(context, status);
+    final label = statusLabel(l10n, status);
     return Semantics(
-      button: true,
-      label: '$name, $status, $date',
+      label: l10n.homeStatusCountSemantics(label, count),
       excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: AppColors.card,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: AppColors.border),
+      child: Container(
+        padding: const EdgeInsets.all(Gap.m - 2),
+        decoration: BoxDecoration(
+          color: c.bg,
+          borderRadius: BorderRadius.circular(AppTheme.radiusControl),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 64),
-            padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 14, vertical: 12),
-            child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$count',
+                style: theme.textTheme.headlineMedium?.copyWith(color: c.fg)),
+            const SizedBox(height: Gap.xs),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(statusIcon(activity.status),
-                    color: statusColor(activity.status)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(name,
-                          style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary)),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          StatusChip(status: activity.status),
-                          if (date.isNotEmpty)
-                            Text(date,
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondary)),
-                        ],
-                      ),
-                    ],
-                  ),
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 2, end: 6),
+                  child: Icon(statusIcon(status), size: 18, color: c.fg),
                 ),
-                const SizedBox(width: 8),
-                const _ChevronIcon(),
+                Expanded(
+                  child: Text(label,
+                      style: theme.textTheme.labelLarge?.copyWith(color: c.fg)),
+                ),
               ],
             ),
-          ),
+          ],
         ),
       ),
     );
-  }
-}
-
-class _RecordButton extends StatelessWidget {
-  final VoidCallback onPressed;
-  const _RecordButton({required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.green,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-        onPressed: onPressed,
-        child: Text(AppLocalizations.of(context).recordActivityButton,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  final String text;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  const _SectionTitle(this.text, {this.actionLabel, this.onAction});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 18, bottom: 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(text,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary)),
-          ),
-          if (actionLabel != null && onAction != null)
-            TextButton(
-              style: TextButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                foregroundColor: AppColors.greenBright,
-              ),
-              onPressed: onAction,
-              child: Text(actionLabel!),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InfoCard extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  const _InfoCard({required this.title, required this.subtitle});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding:
-          const EdgeInsetsDirectional.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title,
-              style: const TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary)),
-          const SizedBox(height: 3),
-          Text(subtitle,
-              style: const TextStyle(
-                  fontSize: 12, color: AppColors.textSecondary)),
-        ],
-      ),
-    );
-  }
-}
-
-/// Chevron that points in the reading direction (mirrors in RTL).
-class _ChevronIcon extends StatelessWidget {
-  const _ChevronIcon();
-
-  @override
-  Widget build(BuildContext context) {
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    return Icon(rtl ? Icons.chevron_left : Icons.chevron_right,
-        color: AppColors.textSecondary, size: 20);
   }
 }

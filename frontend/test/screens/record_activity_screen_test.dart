@@ -165,7 +165,7 @@ void main() {
     expect(text('field-description'), 'Planted 3 ghaf seedlings');
     expect(text('field-answer-species'), 'Ghaf');
     expect(text('field-amount'), '3');
-    expect(find.text('Added ✓'), findsOneWidget);
+    expect(find.text('Added'), findsOneWidget);
     expect(find.byType(RecordActivityScreen), findsOneWidget);
   });
 
@@ -252,7 +252,7 @@ void main() {
         of: find.text('Photo (required)'), matching: find.byType(InkWell)));
     expect(tile.height, greaterThanOrEqualTo(48));
     await tester.ensureVisible(find.text('Submit activity'));
-    expect(tester.getSize(find.byType(ElevatedButton)).height,
+    expect(tester.getSize(find.byType(FilledButton)).height,
         greaterThanOrEqualTo(48));
     expect(tester.getSemantics(find.text('Photo (required)')).label,
         contains('Photo (required)'));

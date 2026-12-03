@@ -33,6 +33,14 @@ final Map<String, _Builder> _messages = {
   'activityType.notFound': (l, p) => l.errActivityTypeNotFound,
   'activity.notFound': (l, p) => l.errActivityNotFound,
   'network.unavailable': (l, p) => l.errNetwork,
+  // API gateway codes
+  'request.rateLimited': (l, p) {
+    final n = p['retryAfterSeconds'];
+    return n is int && n > 0 ? l.errRateLimited(n) : l.errRateLimitedNoWait;
+  },
+  'service.unavailable': (l, p) => l.errServiceUnavailable,
+  'service.timeout': (l, p) => l.errServiceTimeout,
+  'resource.notFound': (l, p) => l.errActivityNotFound,
   // Field-level codes
   'activityType.required': (l, p) => l.errActivityTypeRequired,
   'activityType.unavailable': (l, p) => l.errActivityTypeUnavailable,

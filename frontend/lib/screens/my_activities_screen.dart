@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
@@ -7,8 +6,12 @@ import '../models/activity_models.dart';
 import '../services/activity_api.dart';
 import '../services/api_exception.dart';
 import '../services/error_messages.dart';
+import '../theme/breakpoints.dart';
+import '../widgets/activity_tile.dart';
+import '../widgets/app_card.dart';
+import '../widgets/page_body.dart';
+import '../widgets/state_views.dart';
 import 'activity_status_screen.dart';
-import 'home_screen.dart' show AppColors;
 
 /// The participant's own submissions, newest first (FR-017). Each row opens
 /// its status screen.
@@ -22,6 +25,7 @@ class MyActivitiesScreen extends StatefulWidget {
 class _MyActivitiesScreenState extends State<MyActivitiesScreen> {
   List<ActivityView>? items;
   String? errorCode;
+  Map<String, dynamic> errorParams = const {};
   bool loading = false;
 
   @override
@@ -40,7 +44,12 @@ class _MyActivitiesScreenState extends State<MyActivitiesScreen> {
       final r = await api.listActivities();
       if (mounted) setState(() => items = r);
     } on ApiException catch (e) {
-      if (mounted) setState(() => errorCode = e.code);
+      if (mounted) {
+        setState(() {
+          errorCode = e.code;
+          errorParams = e.messageParams;
+        });
+      }
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -49,99 +58,54 @@ class _MyActivitiesScreenState extends State<MyActivitiesScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final locale = Localizations.localeOf(context);
-    Widget body;
+    final Widget content;
     if (errorCode != null) {
-      body = Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(messageForCode(l10n, errorCode!)),
-            const SizedBox(height: 12),
-            ElevatedButton(onPressed: load, child: Text(l10n.retry)),
-          ],
+      content = AppCard(
+        child: MessageView.error(
+          context,
+          message: messageForCode(l10n, errorCode!, errorParams),
+          onRetry: load,
         ),
       );
     } else if (items == null) {
-      body = const Center(child: CircularProgressIndicator());
+      content = const AppCard(child: LoadingView());
     } else if (items!.isEmpty) {
-      body = Center(child: Text(l10n.myActivitiesEmpty));
-    } else {
-      body = RefreshIndicator(
-        onRefresh: load,
-        child: ListView.separated(
-          padding: const EdgeInsetsDirectional.all(16),
-          itemCount: items!.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
-          itemBuilder: (context, i) {
-            final a = items![i];
-            final name = a.displayName(locale);
-            final status = statusLabel(l10n, a.status);
-            final date = a.submittedAt == null
-                ? ''
-                : DateFormat.yMd(locale.toString())
-                    .format(a.submittedAt!.toLocal());
-            return Semantics(
-              button: true,
-              label: '$name, $status, $date',
-              excludeSemantics: true,
-              onTap: () => _open(a),
-              child: Material(
-                color: AppColors.card,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: const BorderSide(color: AppColors.border),
-                ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => _open(a),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 64),
-                    padding: const EdgeInsetsDirectional.all(14),
-                    child: Row(
-                      children: [
-                        Icon(statusIcon(a.status),
-                            color: statusColor(a.status)),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(name,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 4),
-                              Wrap(
-                                spacing: 8,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  StatusChip(status: a.status),
-                                  if (date.isNotEmpty)
-                                    Text(date,
-                                        style: const TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.textSecondary)),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
+      content = AppCard(
+        child: MessageView(
+          icon: Icons.checklist_outlined,
+          title: l10n.myActivitiesEmpty,
         ),
+      );
+    } else {
+      content = ActivityListCard(
+        children: [
+          for (final a in items!)
+            ActivityTile(activity: a, onTap: () => _open(a)),
+        ],
       );
     }
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.myActivitiesTitle),
-        automaticallyImplyLeading: false,
+      body: RefreshIndicator(
+        onRefresh: load,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: PageBody(
+            maxWidth: Gap.narrowMaxWidth,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(l10n.myActivitiesTitle,
+                      style: Theme.of(context).textTheme.headlineSmall),
+                ),
+                const SizedBox(height: Gap.l),
+                content,
+              ],
+            ),
+          ),
+        ),
       ),
-      body: body,
     );
   }
 

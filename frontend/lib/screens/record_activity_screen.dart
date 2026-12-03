@@ -8,16 +8,15 @@ import '../services/activity_api.dart';
 import '../services/api_exception.dart';
 import '../services/device_services.dart';
 import '../services/error_messages.dart';
+import '../theme/app_theme.dart';
+import '../theme/breakpoints.dart';
+import '../widgets/app_card.dart';
+import '../widgets/page_app_bar.dart';
+import '../widgets/page_body.dart';
+import '../widgets/state_views.dart';
 import '../state/activity_form_controller.dart';
 import '../widgets/photo_slot_tile.dart';
 import 'activity_status_screen.dart';
-
-const Color _background = Color(0xFF101812);
-const Color _cardColor = Color(0xFF18241C);
-const Color _primaryGreen = Color(0xFF2B7A50);
-const Color _borderColor = Color(0xFF3A4A3F);
-const Color _mutedText = Color(0xFFA9B8AE);
-const Color _errorColor = Color(0xFFFF8A80);
 
 String categoryLabel(AppLocalizations l10n, String id) => switch (id) {
       'planting' => l10n.categoryPlanting,
@@ -133,47 +132,62 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
   // ---- building blocks ----------------------------------------------------
 
   Widget sectionLabel(String text) => Padding(
-        padding: const EdgeInsetsDirectional.only(bottom: 8),
-        child: Text(
-          text,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
+        padding: const EdgeInsetsDirectional.only(bottom: Gap.s),
+        child: Text(text, style: Theme.of(context).textTheme.labelLarge),
+      );
+
+  /// Titled group of fields. One outlined card per group, never nested.
+  Widget section(String? title, List<Widget> children) => AppCard(
+        child: Padding(
+          padding: const EdgeInsets.all(Gap.m + 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (title != null) ...[
+                Semantics(
+                  header: true,
+                  child: Text(title,
+                      style: Theme.of(context).textTheme.titleMedium),
+                ),
+                const SizedBox(height: Gap.m),
+              ],
+              ...children,
+            ],
           ),
         ),
       );
 
-  InputDecoration fieldDecoration({String? hint}) => InputDecoration(
-        hintText: hint,
-        filled: true,
-        fillColor: _cardColor,
-        contentPadding:
-            const EdgeInsetsDirectional.symmetric(horizontal: 14, vertical: 15),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _borderColor),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _primaryGreen),
-        ),
-      );
+  InputDecoration fieldDecoration({String? hint}) =>
+      InputDecoration(hintText: hint);
 
   Widget errorsText(List<FieldError> errs) {
     if (errs.isEmpty) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 6),
+      padding: const EdgeInsetsDirectional.only(top: Gap.s),
       child: Semantics(
         liveRegion: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             for (final e in errs)
-              Text(
-                messageForCode(l10n, e.code, e.params),
-                style: const TextStyle(color: _errorColor, fontSize: 13),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 2, end: 6),
+                    child: Icon(Icons.error_outline,
+                        size: 18, color: theme.colorScheme.error),
+                  ),
+                  Expanded(
+                    child: Text(
+                      messageForCode(l10n, e.code, e.params),
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(color: theme.colorScheme.error),
+                    ),
+                  ),
+                ],
               ),
           ],
         ),
@@ -182,24 +196,14 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
   }
 
   Widget buildCategories(AppLocalizations l10n) => Wrap(
-        spacing: 8,
-        runSpacing: 8,
+        spacing: Gap.s,
+        runSpacing: Gap.s,
         children: [
           for (final category in c.categories)
             ChoiceChip(
               label: Text(categoryLabel(l10n, category)),
               selected: c.category == category,
-              showCheckmark: false,
               onSelected: (_) => c.selectCategory(category),
-              selectedColor: _primaryGreen,
-              backgroundColor: _cardColor,
-              side: BorderSide(
-                color: c.category == category ? _primaryGreen : _borderColor,
-              ),
-              labelStyle: TextStyle(
-                color: c.category == category ? Colors.white : _mutedText,
-                fontWeight: FontWeight.w600,
-              ),
             ),
         ],
       );
@@ -214,7 +218,6 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
           key: ValueKey('type-${c.category}-${c.type?.id}'),
           initialValue: c.type?.id,
           isExpanded: true,
-          dropdownColor: _cardColor,
           decoration: fieldDecoration(),
           items: [
             for (final t in options)
@@ -259,7 +262,6 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
         initialValue:
             f.options.contains(c.answers[f.key]) ? c.answers[f.key] : null,
         isExpanded: true,
-        dropdownColor: _cardColor,
         decoration: fieldDecoration(),
         items: [
           for (final o in f.options) DropdownMenuItem(value: o, child: Text(o)),
@@ -309,7 +311,7 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
           padding: const EdgeInsetsDirectional.only(top: 4),
           child: Text(
             l10n.amountRangeHint(n(rule.min), n(rule.max), ''),
-            style: const TextStyle(color: _mutedText, fontSize: 12),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
         const SizedBox(height: 10),
@@ -318,7 +320,6 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
           key: ValueKey('unit-${c.type?.id}-${c.amountUnit}'),
           initialValue: rule.units.contains(c.amountUnit) ? c.amountUnit : null,
           isExpanded: true,
-          dropdownColor: _cardColor,
           decoration: fieldDecoration(),
           items: [
             for (final u in rule.units)
@@ -344,15 +345,14 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
           key: const ValueKey('field-amount'),
           controller: amount,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: fieldDecoration(
-              hint: l10n.amountRangeHint(n(rule.min), n(rule.max), unit)),
+          decoration: fieldDecoration(),
           onChanged: c.setAmount,
         ),
         Padding(
           padding: const EdgeInsetsDirectional.only(top: 4),
           child: Text(
             l10n.amountRangeHint(n(rule.min), n(rule.max), unit),
-            style: const TextStyle(color: _mutedText, fontSize: 12),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
         errorsText(c.errorsFor('amount')),
@@ -360,12 +360,12 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
     );
   }
 
-  Widget buildPhotos(AppLocalizations l10n) {
+  Widget buildPhotos(AppLocalizations l10n, {bool showTitle = true}) {
     final specs = c.type!.photoRules.slots;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        sectionLabel(l10n.photosSection),
+        if (showTitle) sectionLabel(l10n.photosSection),
         for (var i = 0; i < specs.length; i++) ...[
           if (i > 0) const SizedBox(height: 8),
           PhotoSlotTile(
@@ -385,43 +385,54 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
     );
   }
 
-  Widget buildLocation(AppLocalizations l10n) {
+  Widget buildLocation(AppLocalizations l10n, {bool showTitle = true}) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        sectionLabel(l10n.locationLabel),
+        if (showTitle) sectionLabel(l10n.locationLabel),
         if (c.deviceLocationEnabled)
           Container(
             width: double.infinity,
-            padding: const EdgeInsetsDirectional.all(12),
+            padding: const EdgeInsets.all(Gap.m - 4),
             decoration: BoxDecoration(
-              color: const Color(0xFF1C3326),
-              borderRadius: BorderRadius.circular(12),
+              color: scheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(AppTheme.radiusControl),
             ),
-            child: Text(
-              c.locationFallback
-                  ? l10n.locationFallbackNotice
-                  : l10n.locationNoticeSubmit,
-              style: const TextStyle(fontSize: 13),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.location_on_outlined,
+                    size: 20, color: scheme.onSecondaryContainer),
+                const SizedBox(width: Gap.s + 4),
+                Expanded(
+                  child: Text(
+                    c.locationFallback
+                        ? l10n.locationFallbackNotice
+                        : l10n.locationNoticeSubmit,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: scheme.onSecondaryContainer),
+                  ),
+                ),
+              ],
             ),
           ),
         if (c.deviceLocationEnabled && !c.manualLocation)
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton(
-              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
               onPressed: () => c.setManualLocation(true),
               child: Text(l10n.locationManualButton),
             ),
           ),
         if (c.manualLocation) ...[
-          const SizedBox(height: 12),
+          if (c.deviceLocationEnabled) const SizedBox(height: Gap.m),
           sectionLabel(l10n.emirateLabel),
           DropdownButtonFormField<String>(
             key: const ValueKey('emirate'),
             initialValue: c.emirate,
             isExpanded: true,
-            dropdownColor: _cardColor,
             decoration: fieldDecoration(),
             items: [
               for (final e in emirates)
@@ -430,7 +441,7 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
             onChanged: c.setEmirate,
           ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: Gap.m),
         sectionLabel(l10n.areaLabel),
         TextField(
           key: const ValueKey('field-area'),
@@ -458,21 +469,13 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
           onTap: selectDateTime,
           child: InkWell(
             onTap: selectDateTime,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 52),
-              padding: const EdgeInsetsDirectional.all(14),
-              decoration: BoxDecoration(
-                color: _cardColor,
-                border: Border.all(color: _borderColor),
-                borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppTheme.radiusControl),
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                suffixIcon: Icon(Icons.calendar_today_outlined),
               ),
-              child: Row(
-                children: [
-                  Expanded(child: Text(dateText)),
-                  const Icon(Icons.calendar_today_outlined, size: 18),
-                ],
-              ),
+              child:
+                  Text(dateText, style: Theme.of(context).textTheme.bodyLarge),
             ),
           ),
         ),
@@ -481,37 +484,75 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
     );
   }
 
-  Widget buildSubmit(AppLocalizations l10n) {
-    final general = c.generalErrorCode;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (general != null) errorsText([FieldError(field: '', code: general)]),
-        errorsText(c.unplacedErrors),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            onPressed: c.submitting ? null : submit,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _primaryGreen,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(0, 52),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: c.submitting
-                ? Semantics(
-                    label: l10n.submittingLabel,
-                    child: const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : Text(l10n.submitActivity),
+  Widget _submitButton(AppLocalizations l10n, {double minWidth = 0}) =>
+      FilledButton(
+        onPressed: c.submitting ? null : submit,
+        style: FilledButton.styleFrom(minimumSize: Size(minWidth, 52)),
+        child: c.submitting
+            ? Semantics(
+                label: l10n.submittingLabel,
+                child: const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            : Text(l10n.submitActivity),
+      );
+
+  Widget _note(AppLocalizations l10n) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline,
+              size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          const SizedBox(width: Gap.s),
+          Expanded(
+            child: Text(l10n.acceptedOnceNote,
+                style: Theme.of(context).textTheme.bodySmall),
           ),
+        ],
+      );
+
+  /// Errors, the note and the actions. On wide windows this is one
+  /// full-width row under both columns, with the buttons at the end.
+  Widget buildFooter(AppLocalizations l10n, {required bool wide}) {
+    final general = c.generalErrorCode;
+    final errors = [
+      if (general != null)
+        errorsText([
+          FieldError(field: '', code: general, params: c.generalErrorParams),
+        ]),
+      errorsText(c.unplacedErrors),
+    ];
+    if (!wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _note(l10n),
+          ...errors,
+          const SizedBox(height: Gap.m),
+          _submitButton(l10n),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...errors,
+        const Divider(),
+        const SizedBox(height: Gap.m),
+        Row(
+          children: [
+            Expanded(child: _note(l10n)),
+            const SizedBox(width: Gap.l),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: Text(l10n.cancelButton),
+            ),
+            const SizedBox(width: Gap.m),
+            _submitButton(l10n, minWidth: 200),
+          ],
         ),
       ],
     );
@@ -519,63 +560,89 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
 
   Widget buildBody(AppLocalizations l10n, Locale locale) {
     if (c.loadingTypes && c.types.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const LoadingView();
     }
     if (c.loadError != null || c.types.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                c.loadError != null
-                    ? messageForCode(l10n, c.loadError!.code)
-                    : l10n.formLoadFailed,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton(onPressed: c.loadTypes, child: Text(l10n.retry)),
-            ],
-          ),
-        ),
+      return MessageView.error(
+        context,
+        message: c.loadError != null
+            ? messageForCode(
+                l10n, c.loadError!.code, c.loadError!.messageParams)
+            : l10n.formLoadFailed,
+        onRetry: c.loadTypes,
       );
     }
     final t = c.type;
+    final wide = WindowSize.ofContext(context) == WindowSize.expanded;
+
+    final activity = section(null, [
+      buildCategories(l10n),
+      const SizedBox(height: Gap.l - 4),
+      buildActivityType(l10n, locale),
+      if (t != null) ...[
+        const SizedBox(height: Gap.m),
+        buildDescription(l10n),
+        for (final f in t.formFields) buildFormField(f, l10n, locale),
+        const SizedBox(height: Gap.m),
+        buildAmount(l10n),
+      ],
+    ]);
+    final photos = t == null
+        ? null
+        : section(l10n.photosSection, [
+            buildPhotos(l10n, showTitle: false),
+          ]);
+    final whenWhere = section(l10n.locationLabel, [
+      buildLocation(l10n, showTitle: false),
+      const SizedBox(height: Gap.m),
+      buildDateTime(l10n),
+    ]);
+    final footer = buildFooter(l10n, wide: wide);
+
     return SingleChildScrollView(
-      padding: const EdgeInsetsDirectional.all(16),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 390),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              buildCategories(l10n),
-              const SizedBox(height: 18),
-              buildActivityType(l10n, locale),
-              if (t != null) ...[
-                const SizedBox(height: 14),
-                buildDescription(l10n),
-                for (final f in t.formFields) buildFormField(f, l10n, locale),
-                const SizedBox(height: 14),
-                buildAmount(l10n),
-                const SizedBox(height: 14),
-                buildPhotos(l10n),
-              ],
-              const SizedBox(height: 14),
-              buildLocation(l10n),
-              const SizedBox(height: 14),
-              buildDateTime(l10n),
-              const SizedBox(height: 12),
-              Text(
-                l10n.acceptedOnceNote,
-                style: const TextStyle(color: _mutedText, fontSize: 12),
+      child: PageBody(
+        maxWidth: wide ? Gap.contentMaxWidth : Gap.narrowMaxWidth,
+        child: wide
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: activity),
+                      const SizedBox(width: Gap.l),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (photos != null) ...[
+                              photos,
+                              const SizedBox(height: Gap.l),
+                            ],
+                            whenWhere,
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: Gap.l),
+                  footer,
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  activity,
+                  if (photos != null) ...[
+                    const SizedBox(height: Gap.m),
+                    photos,
+                  ],
+                  const SizedBox(height: Gap.m),
+                  whenWhere,
+                  const SizedBox(height: Gap.l),
+                  footer,
+                ],
               ),
-              const SizedBox(height: 12),
-              buildSubmit(l10n),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -585,14 +652,11 @@ class _RecordActivityScreenState extends State<RecordActivityScreen> {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context);
     return Scaffold(
-      backgroundColor: _background,
-      appBar: AppBar(
-        backgroundColor: _background,
-        foregroundColor: Colors.white,
-        title: Text(
-          l10n.recordActivityTitle,
-          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-        ),
+      appBar: PageAppBar(
+        title: l10n.recordActivityTitle,
+        maxWidth: WindowSize.ofContext(context) == WindowSize.expanded
+            ? Gap.contentMaxWidth
+            : Gap.narrowMaxWidth,
       ),
       body: SafeArea(
         child: ListenableBuilder(

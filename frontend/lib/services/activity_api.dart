@@ -120,12 +120,16 @@ class HttpActivityApi implements ActivityApi {
     final m = decoded is Map<String, dynamic> ? decoded : const {};
     throw ApiException(
       status: res.statusCode,
-      code: (m['code'] as String?) ?? 'unknown',
+      code:
+          (m['code'] as String?) ?? ApiException.codeForStatus(res.statusCode),
       message: m['message'] is String ? m['message'] as String : null,
       fieldErrors: ((m['errors'] as List?) ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(FieldError.fromJson)
           .toList(),
+      retryAfterSeconds: res.statusCode == 429
+          ? ApiException.parseRetryAfter(res.headers['retry-after'])
+          : null,
     );
   }
 }

@@ -92,6 +92,7 @@ class ActivityFormController extends ChangeNotifier {
   bool submitting = false;
   bool photoPickFailed = false;
   String? generalErrorCode;
+  Map<String, dynamic> generalErrorParams = const {};
   List<FieldError> errors = const [];
   String? _idempotencyKey;
 
@@ -452,6 +453,7 @@ class ActivityFormController extends ChangeNotifier {
       return view;
     } on ApiException catch (e) {
       generalErrorCode = e.code;
+      generalErrorParams = e.messageParams;
       errors = e.fieldErrors;
       return null;
     } finally {

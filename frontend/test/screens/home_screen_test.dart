@@ -52,8 +52,11 @@ void main() {
     expect(find.text('Beach clean-up'), findsOneWidget);
     expect(find.text('2 activities submitted'), findsOneWidget);
     expect(find.text('Accepted'), findsWidgets);
-    expect(find.text('Accepted · 1'), findsOneWidget);
-    expect(find.text('Rejected · 1'), findsOneWidget);
+    // Status tiles: large count, label below; spoken as "label: count".
+    final handle = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Accepted: 1'), findsOneWidget);
+    expect(find.bySemanticsLabel('Rejected: 1'), findsOneWidget);
+    handle.dispose();
   });
 
   testWidgets('shows recent activities in Arabic', (tester) async {

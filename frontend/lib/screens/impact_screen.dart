@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
+import '../theme/app_theme.dart';
+import '../theme/breakpoints.dart';
+import '../widgets/app_card.dart';
+import '../widgets/page_body.dart';
+import '../widgets/state_views.dart';
 
 enum _Audience { me, community }
 
@@ -15,10 +20,6 @@ class ImpactScreen extends StatefulWidget {
 }
 
 class _ImpactScreenState extends State<ImpactScreen> {
-  static const _bg = Color(0xFF0D1912);
-  static const _green = Color(0xFF32865B);
-  static const _text = Color(0xFFF4F7F4);
-
   _Audience _audience = _Audience.me;
   _Period _period = _Period.month;
 
@@ -28,90 +29,139 @@ class _ImpactScreenState extends State<ImpactScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return ColoredBox(
-      color: _bg,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 24, 16, 28),
-            children: [
-              Text(
-                l10n.impactScreenTitle,
-                style: const TextStyle(
-                  color: _text,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 20),
-              _FieldLabel(l10n.impactViewFor),
-              const SizedBox(height: 8),
-              _SegmentedChoices<_Audience>(
-                options: [
-                  (_Audience.me, l10n.impactAudienceMe),
-                  (_Audience.community, l10n.impactAudienceCommunity),
-                ],
-                selected: _audience,
-                onSelected: (value) => setState(() => _audience = value),
-              ),
-              const SizedBox(height: 20),
-              _FieldLabel(l10n.impactTimePeriod),
-              const SizedBox(height: 8),
-              _SegmentedChoices<_Period>(
-                options: [
-                  (_Period.month, l10n.impactPeriodMonth),
-                  (_Period.year, l10n.impactPeriodYear),
-                  (_Period.lifetime, l10n.impactPeriodLifetime),
-                ],
-                selected: _period,
-                onSelected: (value) => setState(() => _period = value),
-              ),
-              const SizedBox(height: 20),
-              if (_hasSampleData) ...[
+    final theme = Theme.of(context);
+    final wide = WindowSize.ofContext(context) == WindowSize.expanded;
+
+    final filters = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _FieldLabel(l10n.impactViewFor),
+        const SizedBox(height: Gap.s),
+        _SegmentedChoices<_Audience>(
+          options: [
+            (_Audience.me, l10n.impactAudienceMe),
+            (_Audience.community, l10n.impactAudienceCommunity),
+          ],
+          selected: _audience,
+          onSelected: (value) => setState(() => _audience = value),
+        ),
+        const SizedBox(height: Gap.l - 4),
+        _FieldLabel(l10n.impactTimePeriod),
+        const SizedBox(height: Gap.s),
+        _SegmentedChoices<_Period>(
+          options: [
+            (_Period.month, l10n.impactPeriodMonth),
+            (_Period.year, l10n.impactPeriodYear),
+            (_Period.lifetime, l10n.impactPeriodLifetime),
+          ],
+          selected: _period,
+          onSelected: (value) => setState(() => _period = value),
+        ),
+      ],
+    );
+
+    final categories = AppCard(
+      child: Padding(
+        padding: const EdgeInsets.all(Gap.m + 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _SectionTitle(l10n.impactByCategory),
+            const SizedBox(height: Gap.m),
+            _CategoryProgress(
+              label: l10n.impactCategoryTransit,
+              percentage: 60,
+            ),
+            const SizedBox(height: Gap.m),
+            _CategoryProgress(
+              label: l10n.impactCategoryRecycling,
+              percentage: 25,
+            ),
+            const SizedBox(height: Gap.m),
+            _CategoryProgress(
+              label: l10n.impactCategoryPlanting,
+              percentage: 15,
+            ),
+          ],
+        ),
+      ),
+    );
+    final copy = FilledButton.icon(
+      onPressed: _copyImpact,
+      icon: const Icon(Icons.copy_outlined, size: 20),
+      label: Text(l10n.impactCopyButton),
+    );
+
+    final Widget body;
+    if (!_hasSampleData) {
+      body = const _EmptyImpactState();
+    } else if (wide) {
+      body = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 const _SummaryCard(),
-                const SizedBox(height: 24),
-                _SectionTitle(l10n.impactByCategory),
-                const SizedBox(height: 14),
-                _CategoryProgress(
-                  label: l10n.impactCategoryTransit,
-                  percentage: 60,
-                ),
-                const SizedBox(height: 16),
-                _CategoryProgress(
-                  label: l10n.impactCategoryRecycling,
-                  percentage: 25,
-                ),
-                const SizedBox(height: 16),
-                _CategoryProgress(
-                  label: l10n.impactCategoryPlanting,
-                  percentage: 15,
-                ),
-                const SizedBox(height: 24),
+                const SizedBox(height: Gap.l),
+                categories,
+              ],
+            ),
+          ),
+          const SizedBox(width: Gap.l),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 const _PrivacyCard(),
-                const SizedBox(height: 20),
-                SizedBox(
-                  height: 52,
-                  child: FilledButton.icon(
-                    onPressed: _copyImpact,
-                    icon: const Icon(Icons.copy_outlined, size: 19),
-                    label: Text(l10n.impactCopyButton),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _green,
-                      foregroundColor: Colors.white,
-                      textStyle: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
+                const SizedBox(height: Gap.l),
+                copy,
+              ],
+            ),
+          ),
+        ],
+      );
+    } else {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _SummaryCard(),
+          const SizedBox(height: Gap.m),
+          categories,
+          const SizedBox(height: Gap.m),
+          const _PrivacyCard(),
+          const SizedBox(height: Gap.l),
+          copy,
+        ],
+      );
+    }
+
+    return ColoredBox(
+      color: theme.colorScheme.surface,
+      child: SingleChildScrollView(
+        child: PageBody(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(l10n.impactScreenTitle,
+                    style: theme.textTheme.headlineSmall),
+              ),
+              const SizedBox(height: Gap.l),
+              if (wide)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: filters,
                   ),
-                ),
-                const SizedBox(height: 10),
-              ] else
-                const _EmptyImpactState(),
+                )
+              else
+                filters,
+              const SizedBox(height: Gap.l),
+              body,
             ],
           ),
         ),
@@ -136,14 +186,8 @@ class _FieldLabel extends StatelessWidget {
   final String label;
 
   @override
-  Widget build(BuildContext context) => Text(
-        label,
-        style: const TextStyle(
-          color: Color(0xFFCCD8CF),
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-        ),
-      );
+  Widget build(BuildContext context) =>
+      Text(label, style: Theme.of(context).textTheme.labelLarge);
 }
 
 class _SectionTitle extends StatelessWidget {
@@ -151,13 +195,9 @@ class _SectionTitle extends StatelessWidget {
   final String title;
 
   @override
-  Widget build(BuildContext context) => Text(
-        title,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 17,
-          fontWeight: FontWeight.w700,
-        ),
+  Widget build(BuildContext context) => Semantics(
+        header: true,
+        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
       );
 }
 
@@ -178,7 +218,7 @@ class _SegmentedChoices<T> extends StatelessWidget {
     return Row(
       children: [
         for (var i = 0; i < options.length; i++) ...[
-          if (i > 0) const SizedBox(width: 8),
+          if (i > 0) const SizedBox(width: Gap.s),
           Expanded(
             child: _OptionButton(
               label: options[i].$2,
@@ -205,17 +245,19 @@ class _OptionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final fg = selected ? scheme.onPrimaryContainer : scheme.onSurface;
     return Semantics(
       button: true,
       selected: selected,
       label: label,
       child: Material(
-        color: selected ? const Color(0xFF32865B) : const Color(0xFF17281E),
+        color:
+            selected ? scheme.primaryContainer : scheme.surfaceContainerLowest,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: selected ? const Color(0xFF32865B) : const Color(0xFF304538),
-          ),
+          borderRadius: BorderRadius.circular(AppTheme.radiusControl),
+          side: BorderSide(color: selected ? scheme.primary : scheme.outline),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -225,16 +267,25 @@ class _OptionButton extends StatelessWidget {
             child: Center(
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-                child: Text(
-                  label,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (selected) ...[
+                      ExcludeSemantics(
+                        child: Icon(Icons.check, size: 18, color: fg),
+                      ),
+                      const SizedBox(width: Gap.xs),
+                    ],
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 2,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.labelLarge?.copyWith(color: fg),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -251,47 +302,36 @@ class _SummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final fg = scheme.onPrimaryContainer;
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(Gap.l),
       decoration: BoxDecoration(
-        color: const Color(0xFF287A52),
-        borderRadius: BorderRadius.circular(18),
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(AppTheme.radiusContainer),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             l10n.impactThisMonth,
-            style: const TextStyle(
-              color: Color(0xFFE0F0E5),
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.8,
-            ),
+            style: theme.textTheme.labelMedium?.copyWith(color: fg),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Gap.s),
           Text(
             l10n.impactDistanceValue,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 40,
-              fontWeight: FontWeight.w800,
-              height: 1.08,
-            ),
+            style: theme.textTheme.displaySmall?.copyWith(color: fg),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: Gap.s),
           Text(
             l10n.impactDrivingDescription,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 14,
-              height: 1.4,
-            ),
+            style: theme.textTheme.bodyLarge?.copyWith(color: fg),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: Gap.xs),
           Text(
             l10n.impactEmissionsAvoided,
-            style: const TextStyle(color: Color(0xFFE0F0E5), fontSize: 13),
+            style: theme.textTheme.bodyMedium?.copyWith(color: fg),
           ),
         ],
       ),
@@ -307,6 +347,7 @@ class _CategoryProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
     return Semantics(
       label: l10n.impactCategorySemantics(label, percentage),
       child: ExcludeSemantics(
@@ -316,28 +357,16 @@ class _CategoryProgress extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  label,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                ),
-                Text(
-                  '$percentage%',
-                  style: const TextStyle(
-                    color: Color(0xFFCCD8CF),
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+                Text('$percentage%', style: theme.textTheme.labelLarge),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: Gap.s),
             ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
                 value: percentage / 100,
-                minHeight: 10,
-                backgroundColor: const Color(0xFF304538),
-                valueColor: const AlwaysStoppedAnimation(Color(0xFF45AA76)),
+                minHeight: 8,
               ),
             ),
           ],
@@ -353,93 +382,83 @@ class _PrivacyCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF17281E),
-        border: Border.all(color: const Color(0xFF304538)),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.shield_outlined,
-                size: 20,
-                color: Color(0xFFB3E3C6),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  l10n.impactPrivacyTitle,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
+    final theme = Theme.of(context);
+    return AppCard(
+      child: Padding(
+        padding: const EdgeInsets.all(Gap.m + 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.shield_outlined,
+                    size: 22, color: theme.colorScheme.primary),
+                const SizedBox(width: Gap.s),
+                Expanded(
+                  child: Text(l10n.impactPrivacyTitle,
+                      style: theme.textTheme.titleMedium),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            l10n.impactPrivacyBody,
-            style: const TextStyle(
-              color: Color(0xFFCCD8CF),
-              fontSize: 13,
-              height: 1.45,
+              ],
             ),
-          ),
-          const SizedBox(height: 14),
-          const _IllustrativeHeatmap(),
-          const SizedBox(height: 7),
-        ],
+            const SizedBox(height: Gap.s),
+            Text(l10n.impactPrivacyBody, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: Gap.m),
+            const _IllustrativeHeatmap(),
+          ],
+        ),
       ),
     );
   }
 }
 
+/// Illustrative heat grid: two broad areas of denser activity. Decorative
+/// only (the semantics label says so); no real data.
 class _IllustrativeHeatmap extends StatelessWidget {
   const _IllustrativeHeatmap();
 
+  // Intensity 0..3 per cell, 4 rows x 10 columns.
+  static const _cells = [
+    [0, 1, 1, 0, 0, 0, 0, 0, 1, 0],
+    [1, 3, 2, 1, 0, 0, 1, 2, 2, 1],
+    [1, 2, 3, 1, 0, 0, 2, 3, 3, 1],
+    [0, 1, 1, 0, 0, 0, 1, 2, 1, 0],
+  ];
+
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final steps = [
+      scheme.surfaceContainerHigh,
+      scheme.primaryContainer,
+      scheme.primary.withValues(alpha: 0.6),
+      scheme.primary,
+    ];
     return Semantics(
       label: AppLocalizations.of(context).impactHeatmapSemantics,
       image: true,
       child: ExcludeSemantics(
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            height: 100,
-            color: const Color(0xFF0D1912),
-            child: const Row(
-              children: [
-                Expanded(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        colors: [Color(0xAA32865B), Color(0x002F8057)],
-                        radius: 0.85,
+        child: Column(
+          children: [
+            for (final row in _cells)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Row(
+                  children: [
+                    for (final v in row)
+                      Expanded(
+                        child: Container(
+                          height: 20,
+                          margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                          decoration: BoxDecoration(
+                            color: steps[v],
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                  ],
                 ),
-                Expanded(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        colors: [Color(0xBB82C99C), Color(0x002F8057)],
-                        radius: 0.85,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+              ),
+          ],
         ),
       ),
     );
@@ -452,43 +471,11 @@ class _EmptyImpactState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: const Color(0xFF17281E),
-        border: Border.all(
-          color: const Color(0xFF304538),
-        ),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        children: [
-          const Icon(
-            Icons.insights_outlined,
-            color: Color(0xFFB3E3C6),
-            size: 36,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            l10n.impactEmptyTitle,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            l10n.impactEmptyBody,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Color(0xFFCCD8CF),
-              fontSize: 13,
-            ),
-          ),
-        ],
+    return AppCard(
+      child: MessageView(
+        icon: Icons.insights_outlined,
+        title: l10n.impactEmptyTitle,
+        body: l10n.impactEmptyBody,
       ),
     );
   }

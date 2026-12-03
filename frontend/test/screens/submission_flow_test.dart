@@ -68,7 +68,7 @@ const _en = _Strings(
   advisory: 'AI screening is an estimate, not proof.',
   tooLong: 'The description is too long.',
   fallback: 'We could not get your location',
-  added: 'Added ✓',
+  added: 'Added',
   description: 'Collected bags on the shore',
 );
 
@@ -87,7 +87,7 @@ const _ar = _Strings(
   advisory: 'فحص الذكاء الاصطناعي تقدير وليس إثباتًا.',
   tooLong: 'الوصف طويل جدًا.',
   fallback: 'تعذّر تحديد موقعك',
-  added: 'تمت الإضافة ✓',
+  added: 'تمت الإضافة',
   description: 'جمعت أكياسًا من الشاطئ',
 );
 
@@ -333,6 +333,36 @@ void main() {
       expect(_text(tester, 'field-amount'), '3');
       expect(find.text(s.added), findsNWidgets(2));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'a 429 on submit shows the wait message and keeps every value in $loc',
+        (tester) async {
+      final l10n = lookupAppLocalizations(s.locale);
+      final f = Fakes();
+      f.api.submitErrors.add(const ApiException(
+        status: 429,
+        code: 'request.rateLimited',
+        retryAfterSeconds: 7,
+      ));
+      await _pump(tester, f, s.locale);
+      await _fillForm(tester, s);
+      await _tap(tester, find.text(s.submit));
+
+      expect(f.api.submits, hasLength(1));
+      expect(find.byType(RecordActivityScreen), findsOneWidget);
+      expect(find.text(l10n.errRateLimited(7)), findsOneWidget);
+      expect(_text(tester, 'field-description'), s.description);
+      expect(_text(tester, 'field-amount'), '3');
+      expect(find.text(s.added), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+
+      // Retrying reuses the idempotency key (FR-015) and succeeds.
+      await _tap(tester, find.text(s.submit));
+      expect(f.api.submits, hasLength(2));
+      expect(f.api.submits[1].key, f.api.submits[0].key);
+      expect(find.byType(ActivityStatusScreen), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     });
   }
 }

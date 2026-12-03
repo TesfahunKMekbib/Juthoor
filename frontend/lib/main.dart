@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'l10n/app_localizations.dart';
 import 'services/activity_api.dart';
+import 'theme/app_theme.dart';
 import 'services/device_services.dart';
 import 'screens/home_screen.dart';
 
@@ -12,13 +12,6 @@ final ValueNotifier<Locale?> appLocale = ValueNotifier<Locale?>(null);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: AppColors.bg,
-      statusBarIconBrightness: Brightness.light,
-      statusBarBrightness: Brightness.dark,
-    ),
-  );
   runApp(
     MultiProvider(
       providers: [
@@ -52,15 +45,8 @@ class JuthoorApp extends StatelessWidget {
           GlobalCupertinoLocalizations.delegate,
         ],
         supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(
-          brightness: Brightness.dark,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: AppColors.green,
-            brightness: Brightness.dark,
-          ),
-          scaffoldBackgroundColor: AppColors.bg,
-          useMaterial3: true,
-        ),
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
         home: const HomeShell(),
       ),
     );
