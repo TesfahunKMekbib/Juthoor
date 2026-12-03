@@ -8,7 +8,6 @@ import 'package:juthoor/screens/activity_status_screen.dart';
 import 'package:juthoor/screens/my_activities_screen.dart';
 
 import '../fakes/fake_activity_api.dart';
-import '../helpers/pump_app.dart';
 
 const _s3 = Duration(seconds: 3);
 
@@ -53,12 +52,16 @@ void main() {
   for (final e in labels.entries) {
     for (final ar in [false, true]) {
       testWidgets(
-          'renders ${e.key.name} with label and icon, no disclaimer, in '
-          '${ar ? 'ar' : 'en'} (FR-017, NFR-015)', (tester) async {
+          'renders ${e.key.name} with label, icon and advisory in '
+          '${ar ? 'ar' : 'en'} (FR-017, FR-025, NFR-015)', (tester) async {
         await _open(tester, e.key, locale: Locale(ar ? 'ar' : 'en'));
         expect(find.text(ar ? e.value.$2 : e.value.$1), findsOneWidget);
         expect(find.byIcon(statusIcon(e.key)), findsWidgets);
-        expect(find.textContaining(ar ? 'تقدير' : 'estimate'), findsNothing);
+        expect(
+            find.text(ar
+                ? 'فحص الذكاء الاصطناعي تقدير وليس إثباتًا.'
+                : 'AI screening is an estimate, not proof.'),
+            findsOneWidget);
         expect(find.textContaining('verified'), findsNothing);
         expect(find.textContaining('proven'), findsNothing);
         expect(tester.takeException(), isNull);
@@ -245,10 +248,8 @@ void main() {
       viewFor(cleanupType(), id: 'a1'),
     ];
     await pumpWithFakes(tester, const MyActivitiesScreen(), f);
-    await useTallSurface(tester);
     expect(find.byType(StatusChip), findsNWidgets(2));
-    // The chip, the overview tile and the filter chip all name the status.
-    expect(find.text('Returned for correction'), findsNWidgets(2));
+    expect(find.text('Returned for correction'), findsOneWidget);
     expect(find.byIcon(Icons.undo), findsWidgets);
     expect(tester.takeException(), isNull);
   });

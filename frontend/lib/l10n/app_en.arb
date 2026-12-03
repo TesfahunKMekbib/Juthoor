@@ -45,7 +45,7 @@
   "@homeEmptyBody": {
     "description": "Home screen. Arabic draft — needs native-speaker review"
   },
-  "recordActivityButton": "Record an activity",
+  "recordActivityButton": "+  Record an activity",
   "impactTitle": "Your impact this month",
   "recordActivityTitle": "Record an activity",
   "categoryPlanting": "Planting",
@@ -55,9 +55,10 @@
   "categoryEnergy": "Energy",
   "typeLabel": "Type",
   "required": "Required",
-  "photoAddedLabel": "Added",
+  "photoAddedLabel": "Added ✓",
   "addPhoto": "Add photo",
   "dateAndTime": "Date and time",
+  "acceptedOnceNote": "Each accepted activity counts once toward its challenge and totals.",
   "categoryWaste": "Waste reduction",
   "formLoadFailed": "Could not load the activity types.",
   "retry": "Try again",
@@ -154,7 +155,6 @@
   "emirateRasAlKhaimah": "Ras Al Khaimah",
   "emirateFujairah": "Fujairah",
   "areaLabel": "Area (optional)",
-  "cancelButton": "Cancel",
   "submitActivity": "Submit activity",
   "submittingLabel": "Submitting",
   "statusTitle": "Activity status",
@@ -165,6 +165,7 @@
   "statusPending": "Processing delayed",
   "statusDraft": "Draft",
   "statusSubmittedBody": "Thank you. Your activity was submitted and is being checked.",
+  "statusAdvisory": "AI screening is an estimate, not proof.",
   "statusRefresh": "Refresh",
   "statusAcceptedBody": "Our screening found no problem with this activity, and it has been accepted.",
   "statusReturnedBody": "Please check the details and photos, then submit the activity again.",
@@ -261,17 +262,6 @@
   "errPhotosTypeNotAllowed": "Photos must be JPEG, PNG or WebP images.",
   "errPhotosTooLarge": "A photo is too large.",
   "errPhotosUnreadable": "A photo could not be read. Choose another one.",
-  "errRateLimited": "Too many attempts. Try again in {seconds, plural, =1{1 second} other{{seconds} seconds}}.",
-  "@errRateLimited": {
-    "placeholders": {
-      "seconds": {
-        "type": "int"
-      }
-    }
-  },
-  "errRateLimitedNoWait": "Too many attempts. Please wait a moment and try again.",
-  "errServiceUnavailable": "The service is temporarily unavailable. Please try again shortly.",
-  "errServiceTimeout": "The request took too long. Please try again.",
   "errGeneric": "Something went wrong. Please try again.",
   "errNetwork": "Cannot reach the server. Check your connection and try again.",
   "impactScreenTitle": "Your impact",
@@ -382,170 +372,61 @@
   "@impactCopySummary": {
     "description": "Impact screen. Arabic draft — needs native-speaker review"
   },
-  "heroTitle": "Plant. Clean up. Record it.",
-  "heroBody": "Log what you do for the environment across the UAE, add a photo as evidence, and follow how each activity is reviewed.",
-  "exploreActivities": "Explore activities",
-  "menuLabel": "Menu",
-  "closeMenu": "Close menu",
-  "statsTitle": "Your activity at a glance",
-  "statsBody": "Counts of everything you have submitted, by review status.",
-  "statTotal": "Total",
-  "statPending": "Pending",
-  "categoriesTitle": "What you can record",
-  "categoriesBody": "Pick an activity type, then record it in a minute with a few photos.",
-  "categoryPlantingBlurb": "Trees and plants you put in the ground, with a photo of the planting.",
-  "categoryCleanupBlurb": "Litter you collect from beaches, parks and streets, with photos as evidence.",
-  "categoryGenericBlurb": "Record this kind of activity with a description and photos.",
-  "recordThis": "Record this",
-  "recordSectionBody": "Tell us what you did, add photos as evidence, and say where and when it happened.",
-  "formSectionWhat": "What you did",
-  "formSectionEvidence": "Evidence photos",
-  "formSectionWhere": "Where and when",
-  "howTitle": "How it works",
-  "howStep1Title": "Record the activity",
-  "howStep1Body": "Choose an activity type and describe what you did.",
-  "howStep2Title": "Add photos and details",
-  "howStep2Body": "Attach clear photos and enter the amount, place and time.",
-  "howStep3Title": "Automatic review",
-  "howStep3Body": "Your submission is checked against the rules first, then its photos are reviewed automatically.",
-  "howStep4Title": "Track its status",
-  "howStep4Body": "See whether it is accepted, returned for correction or rejected, and why.",
-  "footerTagline": "Record your environmental activities across the UAE and follow their review.",
-  "footerRights": "© 2026 Juthoor",
-  "activitiesIntro": "Everything you have submitted, newest first. Search by type or description, or filter by status.",
-  "searchActivitiesHint": "Search by type or description",
-  "clearSearch": "Clear search",
-  "filterAll": "All",
-  "filterByStatus": "Filter by status",
-  "noMatchesTitle": "No activities match",
-  "noMatchesBody": "Try a different search or choose another status.",
-  "showingCount": "{shown, plural, =1{Showing 1 activity} other{Showing {shown} activities}}",
-  "@showingCount": {
+  "errRateLimited": "Too many attempts. Try again in {seconds, plural, =1{1 second} other{{seconds} seconds}}.",
+  "@errRateLimited": {
     "placeholders": {
-      "shown": {
+      "seconds": {
         "type": "int"
       }
     }
   },
-  "signInTitle": "Sign in",
-  "signInSubtitle": "Welcome back. Sign in to record your activities and follow their review.",
-  "emailLabel": "Email",
-  "passwordLabel": "Password",
-  "showPassword": "Show password",
-  "hidePassword": "Hide password",
-  "signInButton": "Sign in",
-  "signingIn": "Signing in",
-  "errEmailRequired": "Enter your email address.",
-  "errEmailInvalid": "Enter a valid email address.",
-  "errPasswordRequired": "Enter your password.",
-  "errInvalidCredentials": "Incorrect email or password.",
-  "accountMenu": "Account",
-  "signOut": "Sign out",
-  "signedInAs": "Signed in as {email}",
-  "@signedInAs": {
+  "errRateLimitedNoWait": "Too many attempts. Please wait a moment and try again.",
+  "errServiceUnavailable": "The service is temporarily unavailable. Please try again shortly.",
+  "errServiceTimeout": "The request took too long. Please try again.",
+  "chooseOnMap": "Choose on map",
+  "mapPickerTitle": "Choose on map",
+  "mapPrivacyNotice": "The map opens on your current location, which stays on your phone. Tap your activity area, then confirm. OpenStreetMap receives the confirmed pin to name the area. Juthoor saves only the area name and emirate, never the pin or your location.",
+  "mapTapToPlace": "Tap the map to place a pin.",
+  "mapPinPlaced": "Pin placed. Confirm it to identify the area.",
+  "mapConfirmPin": "Confirm pin",
+  "mapLookingUp": "Identifying the area…",
+  "mapDetectedEmirate": "Detected emirate: {emirate}",
+  "@mapDetectedEmirate": {
     "placeholders": {
-      "email": {
+      "emirate": {
         "type": "String"
       }
     }
   },
-  "recordCollapsedBody": "Pick a category, add photos and say where and when. It takes about a minute.",
-  "startRecording": "Start recording",
-  "closeRecording": "Close",
-  "recordFlowLabel": "Record an activity, step by step",
-  "stepActivity": "Activity",
-  "stepEvidence": "Evidence",
-  "stepWhere": "Where and when",
-  "stepProgress": "Step {current} of {total}",
-  "@stepProgress": {
+  "mapUseEmirate": "Use {emirate}",
+  "@mapUseEmirate": {
     "placeholders": {
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
+      "emirate": {
+        "type": "String"
       }
     }
   },
-  "nextStep": "Next",
-  "backStep": "Back",
-  "stepCurrentLabel": "{title}, step {current} of {total}, current",
-  "@stepCurrentLabel": {
+  "mapOutsideUae": "This point is outside the UAE. Choose a point inside the UAE.",
+  "mapLookupFailed": "We could not identify the area for this point. Try another point, or enter the area and emirate yourself.",
+  "mapChooseManually": "Enter it myself instead",
+  "mapAttribution": "© OpenStreetMap contributors",
+  "mapDetectedArea": "Detected area: {area}, {emirate}",
+  "@mapDetectedArea": {
     "placeholders": {
-      "title": {
+      "area": {
         "type": "String"
       },
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "stepDoneLabel": "{title}, step {current} of {total}, completed",
-  "@stepDoneLabel": {
-    "placeholders": {
-      "title": {
+      "emirate": {
         "type": "String"
-      },
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
       }
     }
   },
-  "stepTodoLabel": "{title}, step {current} of {total}",
-  "@stepTodoLabel": {
-    "placeholders": {
-      "title": {
-        "type": "String"
-      },
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "chooseActivityTitle": "What did you do?",
-  "chooseActivityBody": "Choose a category, then the type of activity.",
-  "evidenceTitle": "Add your photos",
-  "evidenceBody": "Clear, well-lit photos help the automatic review.",
-  "whereTitle": "Where and when did it happen?",
-  "whereBody": "Choose the emirate and the time it took place.",
-  "photoTapToAdd": "Tap to add a photo",
-  "photoChange": "Tap to change",
-  "summaryTitle": "Ready to submit",
-  "summaryActivity": "Activity",
-  "summaryAmount": "Amount",
-  "summaryPhotos": "Photos",
-  "summaryPlace": "Place",
-  "summaryWhen": "Date and time",
-  "summaryPhotosCount": "{shown, plural, =1{1 photo} other{{shown} photos}}",
-  "@summaryPhotosCount": {
-    "placeholders": {
-      "shown": {
-        "type": "int"
-      }
-    }
-  },
-  "summaryNotSet": "Not set",
-  "categoryRecyclingBlurb": "Take sorted materials to a recycling point.",
-  "categoryWasteBlurb": "Avoid, reuse or compost waste.",
-  "categoryWaterBlurb": "Reduce water use and record the meter before and after.",
-  "categoryEnergyBlurb": "Reduce electricity use and record the meter before and after.",
-  "categoryOtherBlurb": "Any other environmental action you describe.",
-  "howStepNumber": "Step {n}",
-  "@howStepNumber": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "recordCardLabel": "Record an activity. Opens the guided form."
+  "mapUseArea": "Use this area",
+  "mapLocating": "Finding your current location…",
+  "mapLocationUnavailable": "Your current location is not available. Move the map to your activity area and tap it.",
+  "mapMyLocation": "My location",
+  "tabAssistant": "Assistant",
+  "tabProfile": "Profile",
+  "comingSoonTitle": "Coming soon",
+  "comingSoonBody": "This section is not available yet. You can record activities and follow their status from Home and Activities."
 }

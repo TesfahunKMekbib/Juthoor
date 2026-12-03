@@ -8,8 +8,8 @@ import '../fakes/fake_activity_api.dart';
 
 void main() {
   testWidgets(
-      'shows the submitted confirmation without any disclaimer note '
-      '(FR-017)', (tester) async {
+      'shows the submitted confirmation and the advisory note '
+      '(FR-017, FR-025)', (tester) async {
     final v = viewFor(plantingType());
     await pumpWithFakes(
       tester,
@@ -21,7 +21,8 @@ void main() {
     expect(find.text('Tree planting'), findsOneWidget);
     expect(find.text('3 trees'), findsOneWidget);
     expect(find.text('Abu Dhabi, Al Reem'), findsOneWidget);
-    expect(find.textContaining('estimate'), findsNothing);
+    expect(
+        find.text('AI screening is an estimate, not proof.'), findsOneWidget);
   });
 
   testWidgets(

@@ -11,7 +11,7 @@
   "homeStatusCountSemantics": "{status}: {count}",
   "homeEmptyTitle": "لا توجد أنشطة بعد",
   "homeEmptyBody": "سجّل أول نشاط لك وسيظهر هنا.",
-  "recordActivityButton": "تسجيل نشاط",
+  "recordActivityButton": "+  تسجيل نشاط",
   "impactTitle": "أثرك هذا الشهر",
   "recordActivityTitle": "تسجيل نشاط",
   "categoryPlanting": "الزراعة",
@@ -21,9 +21,10 @@
   "categoryEnergy": "الطاقة",
   "typeLabel": "النوع",
   "required": "مطلوب",
-  "photoAddedLabel": "تمت الإضافة",
+  "photoAddedLabel": "تمت الإضافة ✓",
   "addPhoto": "إضافة صورة",
   "dateAndTime": "التاريخ والوقت",
+  "acceptedOnceNote": "يُحتسب كل نشاط مقبول مرة واحدة فقط ضمن تحديه وإجمالياته.",
   "categoryWaste": "الحد من النفايات",
   "formLoadFailed": "تعذّر تحميل أنواع الأنشطة.",
   "retry": "إعادة المحاولة",
@@ -70,7 +71,6 @@
   "emirateRasAlKhaimah": "رأس الخيمة",
   "emirateFujairah": "الفجيرة",
   "areaLabel": "المنطقة (اختياري)",
-  "cancelButton": "إلغاء",
   "submitActivity": "إرسال النشاط",
   "submittingLabel": "جارٍ الإرسال",
   "statusTitle": "حالة النشاط",
@@ -81,6 +81,7 @@
   "statusPending": "المعالجة متأخرة",
   "statusDraft": "مسودة",
   "statusSubmittedBody": "شكرًا لك. تم إرسال نشاطك وهو قيد الفحص.",
+  "statusAdvisory": "فحص الذكاء الاصطناعي تقدير وليس إثباتًا.",
   "statusRefresh": "تحديث",
   "statusAcceptedBody": "لم يجد الفحص أي مشكلة في هذا النشاط، وقد تم قبوله.",
   "statusReturnedBody": "يرجى مراجعة التفاصيل والصور ثم إرسال النشاط مرة أخرى.",
@@ -137,17 +138,6 @@
   "errPhotosTypeNotAllowed": "يجب أن تكون الصور بصيغة JPEG أو PNG أو WebP.",
   "errPhotosTooLarge": "إحدى الصور كبيرة جدًا.",
   "errPhotosUnreadable": "تعذّرت قراءة إحدى الصور. اختر صورة أخرى.",
-  "errRateLimited": "محاولات كثيرة جدًا. حاول مرة أخرى بعد {seconds, plural, =1{ثانية واحدة} =2{ثانيتين} few{{seconds} ثوانٍ} many{{seconds} ثانية} other{{seconds} ثانية}}.",
-  "@errRateLimited": {
-    "placeholders": {
-      "seconds": {
-        "type": "int"
-      }
-    }
-  },
-  "errRateLimitedNoWait": "محاولات كثيرة جدًا. انتظر قليلًا ثم حاول مرة أخرى.",
-  "errServiceUnavailable": "الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
-  "errServiceTimeout": "استغرق الطلب وقتًا طويلًا. حاول مرة أخرى.",
   "errGeneric": "حدث خطأ ما. يرجى المحاولة مرة أخرى.",
   "errNetwork": "تعذّر الوصول إلى الخادم. تحقق من اتصالك وحاول مرة أخرى.",
   "impactScreenTitle": "أثرك",
@@ -175,170 +165,61 @@
   "impactEmptyBody": "إحصاءات الأثر لهذا الاختيار غير متاحة بعد.",
   "impactCategorySemantics": "{label}، {percentage} في المئة",
   "impactCopySummary": "أثري في جذور هذا الشهر: قيادة أقل بمسافة 260 كم وانبعاثات مقدّرة بنحو 64.2 كجم من ثاني أكسيد الكربون. توزيع الفئات: التنقل 60%، إعادة التدوير 25%، الزراعة 15%.",
-  "heroTitle": "ازرع. نظّف. وثّق.",
-  "heroBody": "سجّل ما تقدّمه للبيئة في أنحاء الإمارات، وأضف صورة كدليل، وتابع كيف تتم مراجعة كل نشاط.",
-  "exploreActivities": "استعرض الأنشطة",
-  "menuLabel": "القائمة",
-  "closeMenu": "إغلاق القائمة",
-  "statsTitle": "نشاطك في لمحة",
-  "statsBody": "أعداد كل ما أرسلته حسب حالة المراجعة.",
-  "statTotal": "الإجمالي",
-  "statPending": "قيد الانتظار",
-  "categoriesTitle": "ما يمكنك تسجيله",
-  "categoriesBody": "اختر نوع النشاط ثم سجّله في دقيقة مع بعض الصور.",
-  "categoryPlantingBlurb": "الأشجار والنباتات التي تزرعها في الأرض، مع صورة للزراعة.",
-  "categoryCleanupBlurb": "النفايات التي تجمعها من الشواطئ والحدائق والشوارع، مع صور كدليل.",
-  "categoryGenericBlurb": "سجّل هذا النوع من الأنشطة بوصف وصور.",
-  "recordThis": "سجّل هذا النشاط",
-  "recordSectionBody": "أخبرنا بما فعلته، وأضف صورًا كدليل، وحدّد مكان وزمان حدوثه.",
-  "formSectionWhat": "ما الذي فعلته",
-  "formSectionEvidence": "صور الإثبات",
-  "formSectionWhere": "المكان والزمان",
-  "howTitle": "كيف يعمل",
-  "howStep1Title": "سجّل النشاط",
-  "howStep1Body": "اختر نوع النشاط وصف ما قمت به.",
-  "howStep2Title": "أضف الصور والتفاصيل",
-  "howStep2Body": "أرفق صورًا واضحة وأدخل الكمية والمكان والوقت.",
-  "howStep3Title": "مراجعة تلقائية",
-  "howStep3Body": "يُفحص طلبك أولًا وفق القواعد، ثم تُراجع صوره تلقائيًا.",
-  "howStep4Title": "تابع حالته",
-  "howStep4Body": "اعرف إن كان النشاط مقبولًا أو أُعيد للتصحيح أو مرفوضًا، ولماذا.",
-  "footerTagline": "سجّل أنشطتك البيئية في أنحاء الإمارات وتابع مراجعتها.",
-  "footerRights": "© 2026 جذور",
-  "activitiesIntro": "كل ما أرسلته، الأحدث أولًا. ابحث بالنوع أو الوصف، أو صفِّ حسب الحالة.",
-  "searchActivitiesHint": "ابحث بالنوع أو الوصف",
-  "clearSearch": "مسح البحث",
-  "filterAll": "الكل",
-  "filterByStatus": "التصفية حسب الحالة",
-  "noMatchesTitle": "لا توجد أنشطة مطابقة",
-  "noMatchesBody": "جرّب بحثًا مختلفًا أو اختر حالة أخرى.",
-  "showingCount": "{shown, plural, =1{عرض نشاط واحد} =2{عرض نشاطين} few{عرض {shown} أنشطة} many{عرض {shown} نشاطًا} other{عرض {shown} نشاط}}",
-  "@showingCount": {
+  "errRateLimited": "محاولات كثيرة جدًا. حاول مرة أخرى بعد {seconds, plural, =1{ثانية واحدة} =2{ثانيتين} few{{seconds} ثوانٍ} many{{seconds} ثانية} other{{seconds} ثانية}}.",
+  "@errRateLimited": {
     "placeholders": {
-      "shown": {
+      "seconds": {
         "type": "int"
       }
     }
   },
-  "signInTitle": "تسجيل الدخول",
-  "signInSubtitle": "مرحبًا بعودتك. سجّل الدخول لتسجيل أنشطتك ومتابعة مراجعتها.",
-  "emailLabel": "البريد الإلكتروني",
-  "passwordLabel": "كلمة المرور",
-  "showPassword": "إظهار كلمة المرور",
-  "hidePassword": "إخفاء كلمة المرور",
-  "signInButton": "تسجيل الدخول",
-  "signingIn": "جارٍ تسجيل الدخول",
-  "errEmailRequired": "أدخل بريدك الإلكتروني.",
-  "errEmailInvalid": "أدخل بريدًا إلكترونيًا صحيحًا.",
-  "errPasswordRequired": "أدخل كلمة المرور.",
-  "errInvalidCredentials": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
-  "accountMenu": "الحساب",
-  "signOut": "تسجيل الخروج",
-  "signedInAs": "تم تسجيل الدخول باسم {email}",
-  "@signedInAs": {
+  "errRateLimitedNoWait": "محاولات كثيرة جدًا. انتظر قليلًا ثم حاول مرة أخرى.",
+  "errServiceUnavailable": "الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
+  "errServiceTimeout": "استغرق الطلب وقتًا طويلًا. حاول مرة أخرى.",
+  "chooseOnMap": "اختيار من الخريطة",
+  "mapPickerTitle": "اختيار من الخريطة",
+  "mapPrivacyNotice": "تُفتح الخريطة على موقعك الحالي، ويبقى موقعك على هاتفك. اضغط على منطقة نشاطك ثم أكّدها. يتلقى OpenStreetMap موقع الدبوس المؤكد لتحديد اسم المنطقة. يحفظ جذور اسم المنطقة والإمارة فقط، ولا يحفظ موقع الدبوس أو موقعك أبدًا.",
+  "mapTapToPlace": "اضغط على الخريطة لوضع دبوس.",
+  "mapPinPlaced": "تم وضع الدبوس. أكّده لتحديد المنطقة.",
+  "mapConfirmPin": "تأكيد الدبوس",
+  "mapLookingUp": "جارٍ تحديد المنطقة…",
+  "mapDetectedEmirate": "الإمارة المحددة: {emirate}",
+  "@mapDetectedEmirate": {
     "placeholders": {
-      "email": {
+      "emirate": {
         "type": "String"
       }
     }
   },
-  "recordCollapsedBody": "اختر الفئة، وأضف الصور، وحدّد المكان والزمان. يستغرق الأمر دقيقة تقريبًا.",
-  "startRecording": "ابدأ التسجيل",
-  "closeRecording": "إغلاق",
-  "recordFlowLabel": "تسجيل نشاط خطوة بخطوة",
-  "stepActivity": "النشاط",
-  "stepEvidence": "الدليل",
-  "stepWhere": "المكان والزمان",
-  "stepProgress": "الخطوة {current} من {total}",
-  "@stepProgress": {
+  "mapUseEmirate": "استخدام {emirate}",
+  "@mapUseEmirate": {
     "placeholders": {
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
+      "emirate": {
+        "type": "String"
       }
     }
   },
-  "nextStep": "التالي",
-  "backStep": "رجوع",
-  "stepCurrentLabel": "{title}، الخطوة {current} من {total}، الحالية",
-  "@stepCurrentLabel": {
+  "mapOutsideUae": "هذه النقطة خارج دولة الإمارات. اختر نقطة داخل الدولة.",
+  "mapLookupFailed": "تعذّر تحديد المنطقة لهذه النقطة. جرّب نقطة أخرى أو أدخل المنطقة والإمارة بنفسك.",
+  "mapChooseManually": "سأدخلها بنفسي",
+  "mapAttribution": "© مساهمو OpenStreetMap",
+  "mapDetectedArea": "المنطقة المحددة: {area}، {emirate}",
+  "@mapDetectedArea": {
     "placeholders": {
-      "title": {
+      "area": {
         "type": "String"
       },
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "stepDoneLabel": "{title}، الخطوة {current} من {total}، مكتملة",
-  "@stepDoneLabel": {
-    "placeholders": {
-      "title": {
+      "emirate": {
         "type": "String"
-      },
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
       }
     }
   },
-  "stepTodoLabel": "{title}، الخطوة {current} من {total}",
-  "@stepTodoLabel": {
-    "placeholders": {
-      "title": {
-        "type": "String"
-      },
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "chooseActivityTitle": "ماذا فعلت؟",
-  "chooseActivityBody": "اختر الفئة، ثم نوع النشاط.",
-  "evidenceTitle": "أضف صورك",
-  "evidenceBody": "الصور الواضحة وجيدة الإضاءة تساعد المراجعة التلقائية.",
-  "whereTitle": "أين ومتى حدث ذلك؟",
-  "whereBody": "اختر الإمارة ووقت حدوث النشاط.",
-  "photoTapToAdd": "اضغط لإضافة صورة",
-  "photoChange": "اضغط للتغيير",
-  "summaryTitle": "جاهز للإرسال",
-  "summaryActivity": "النشاط",
-  "summaryAmount": "الكمية",
-  "summaryPhotos": "الصور",
-  "summaryPlace": "المكان",
-  "summaryWhen": "التاريخ والوقت",
-  "summaryPhotosCount": "{shown, plural, =1{صورة واحدة} =2{صورتان} few{{shown} صور} many{{shown} صورة} other{{shown} صورة}}",
-  "@summaryPhotosCount": {
-    "placeholders": {
-      "shown": {
-        "type": "int"
-      }
-    }
-  },
-  "summaryNotSet": "غير محدد",
-  "categoryRecyclingBlurb": "تسليم مواد مفروزة إلى نقطة إعادة تدوير.",
-  "categoryWasteBlurb": "تجنب النفايات أو إعادة استخدامها أو تحويلها إلى سماد.",
-  "categoryWaterBlurb": "تقليل استهلاك المياه مع تسجيل قراءة العداد قبل وبعد.",
-  "categoryEnergyBlurb": "تقليل استهلاك الكهرباء مع تسجيل قراءة العداد قبل وبعد.",
-  "categoryOtherBlurb": "أي إجراء بيئي آخر تصفه.",
-  "howStepNumber": "الخطوة {n}",
-  "@howStepNumber": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "recordCardLabel": "تسجيل نشاط. يفتح النموذج الإرشادي."
+  "mapUseArea": "استخدام هذه المنطقة",
+  "mapLocating": "جارٍ تحديد موقعك الحالي…",
+  "mapLocationUnavailable": "موقعك الحالي غير متاح. حرّك الخريطة إلى منطقة نشاطك واضغط عليها.",
+  "mapMyLocation": "موقعي",
+  "tabAssistant": "المساعد",
+  "tabProfile": "الملف الشخصي",
+  "comingSoonTitle": "قريبًا",
+  "comingSoonBody": "هذا القسم غير متاح بعد. يمكنك تسجيل الأنشطة ومتابعة حالتها من الرئيسية والأنشطة."
 }

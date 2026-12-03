@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Owner 2026-12-03: the area map opens on the current location (geolocator).
+         The position only centres the map on the phone; it is never sent or stored. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <!-- Camera and gallery go through image_picker (system camera app / photo picker). -->
     <application
         android:label="juthoor"

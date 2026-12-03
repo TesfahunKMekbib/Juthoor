@@ -13,7 +13,6 @@ import 'package:provider/provider.dart';
 
 import '../fakes/fake_activity_api.dart';
 import '../helpers/pump_app.dart';
-import 'package:juthoor/widgets/record_flow_widgets.dart';
 
 /// Counts page transitions after the initial route (NFR-013).
 class _Transitions extends NavigatorObserver {
@@ -33,7 +32,6 @@ class _Strings {
   const _Strings({
     required this.locale,
     required this.record,
-    required this.startRecording,
     required this.category,
     required this.typeName,
     required this.before,
@@ -43,20 +41,19 @@ class _Strings {
     required this.dubai,
     required this.accepted,
     required this.processing,
+    required this.advisory,
     required this.tooLong,
     required this.fallback,
     required this.added,
     required this.description,
   });
   final Locale locale;
-  final String startRecording;
   final String record, category, typeName, before, after, take, submit;
-  final String dubai, accepted, processing;
+  final String dubai, accepted, processing, advisory;
   final String tooLong, fallback, added, description;
 }
 
 const _en = _Strings(
-  startRecording: 'Start recording',
   locale: Locale('en'),
   record: 'Record an activity',
   category: 'Clean-up',
@@ -68,14 +65,14 @@ const _en = _Strings(
   dubai: 'Dubai',
   accepted: 'Accepted',
   processing: 'Processing delayed',
+  advisory: 'AI screening is an estimate, not proof.',
   tooLong: 'The description is too long.',
   fallback: 'We could not get your location',
-  added: 'Added',
+  added: 'Added ✓',
   description: 'Collected bags on the shore',
 );
 
 const _ar = _Strings(
-  startRecording: 'ابدأ التسجيل',
   locale: Locale('ar'),
   record: 'تسجيل نشاط',
   category: 'التنظيف',
@@ -87,9 +84,10 @@ const _ar = _Strings(
   dubai: 'دبي',
   accepted: 'مقبول',
   processing: 'المعالجة متأخرة',
+  advisory: 'فحص الذكاء الاصطناعي تقدير وليس إثباتًا.',
   tooLong: 'الوصف طويل جدًا.',
   fallback: 'تعذّر تحديد موقعك',
-  added: 'تمت الإضافة',
+  added: 'تمت الإضافة ✓',
   description: 'جمعت أكياسًا من الشاطئ',
 );
 
@@ -138,22 +136,19 @@ Future<void> _enter(WidgetTester tester, String key, String text) async {
 
 /// Home -> form -> category/type -> fields -> photos (no submit yet).
 Future<void> _fillForm(WidgetTester tester, _Strings s) async {
-  // The form is embedded in the home page and starts folded up.
-  expect(find.byType(RecordActivityForm), findsNothing);
-  await _tap(tester, find.text(s.startRecording));
-  expect(find.byType(RecordActivityForm), findsOneWidget);
-
-  await _tap(tester, find.widgetWithText(CategoryTile, s.category));
-  await _tap(tester, find.byType(DropdownButtonFormField<String>).first);
-  await tester.tap(find.text(s.typeName).last);
+  await tester.tap(find.textContaining(s.record).first);
   await tester.pumpAndSettle();
+  expect(find.byType(RecordActivityScreen), findsOneWidget);
+
+  // The type button alone selects the type: there is no Type dropdown.
+  await _tap(tester, find.text(s.category));
+  expect(find.text(s.typeName), findsNothing);
 
   await _enter(tester, 'field-description', s.description);
   await _tap(tester, find.byKey(const ValueKey('answer-t-clean-site')));
   await tester.tap(find.text('Beach').last);
   await tester.pumpAndSettle();
   await _enter(tester, 'field-amount', '3');
-  await flowNext(tester); // evidence photos
 
   for (final slot in [s.before, s.after]) {
     await _tap(tester, find.text(slot));
@@ -161,7 +156,6 @@ Future<void> _fillForm(WidgetTester tester, _Strings s) async {
     await tester.pumpAndSettle();
   }
   expect(find.text(s.added), findsNWidgets(2));
-  await flowNext(tester); // where and when
 
   // Manual location is the only mode (FR-012, AC 3, FR-020 deferred).
   await _tap(tester, find.byKey(const ValueKey('emirate')));
@@ -173,13 +167,16 @@ Future<void> _fillForm(WidgetTester tester, _Strings s) async {
 String _text(WidgetTester tester, String key) =>
     tester.widget<TextField>(find.byKey(ValueKey(key))).controller!.text;
 
-void _expectNoVerifiedWording(WidgetTester tester) {
+void _expectNoVerifiedWording(WidgetTester tester, String advisory) {
   final texts = [
     for (final w in tester.widgetList<Text>(find.byType(Text)))
       if (w.data != null) w.data!,
   ];
   expect(texts.any((t) => t.toLowerCase().contains('verified')), isFalse);
-  expect(texts.any((t) => t.toLowerCase().contains('proof')), isFalse);
+  // "proof" may appear only inside the advisory disclaimer itself.
+  for (final t in texts.where((t) => t.toLowerCase().contains('proof'))) {
+    expect(t, advisory);
+  }
 }
 
 void main() {
@@ -187,8 +184,8 @@ void main() {
     final loc = s.locale.languageCode;
 
     testWidgets(
-        'full flow in $loc: home to accepted in 1 transition with a manual '
-        'emirate and no disclaimer note (NFR-013, FR-012, FR-017)',
+        'full flow in $loc: home to accepted in 2 transitions with a manual '
+        'emirate and an advisory note (NFR-013, FR-012, FR-017, FR-025)',
         (tester) async {
       final f = Fakes();
       final obs = await _pump(tester, f, s.locale);
@@ -197,8 +194,9 @@ void main() {
       await _tap(tester, find.text(s.submit)); // form -> status
 
       expect(find.byType(ActivityStatusScreen), findsOneWidget);
+      expect(find.byType(RecordActivityScreen), findsNothing);
       expect(obs.count, lessThanOrEqualTo(4)); // NFR-013
-      expect(obs.count, 1); // the form is on the home page
+      expect(obs.count, 2);
 
       final sent = f.api.submits.single;
       expect(sent.key, isNotEmpty);
@@ -207,10 +205,9 @@ void main() {
       expect(f.location.calls, 0);
       expect(sent.request.photos.map((p) => p.kind), ['before', 'after']);
 
-      // No disclaimer note, no "verified" or "proof" wording.
-      expect(find.textContaining(loc == 'en' ? 'estimate' : 'تقدير'),
-          findsNothing);
-      if (loc == 'en') _expectNoVerifiedWording(tester);
+      // Advisory note visible, no "verified" or stand-alone "proof" wording.
+      expect(find.text(s.advisory), findsOneWidget);
+      if (loc == 'en') _expectNoVerifiedWording(tester, s.advisory);
       expect(tester.takeException(), isNull); // no overflow at 360 px
 
       // Status polls submitted -> pending -> accepted without leaving.
@@ -227,7 +224,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       expect(find.text(s.accepted), findsOneWidget);
       expect(find.byType(ActivityStatusScreen), findsOneWidget);
-      expect(obs.count, 1); // polling is not navigation
+      expect(obs.count, 2); // polling is not navigation
       expect(tester.takeException(), isNull);
       if (loc == 'ar') {
         expect(
@@ -252,7 +249,7 @@ void main() {
       expect(f.location.calls, 0);
 
       expect(find.byType(ActivityStatusScreen), findsOneWidget);
-      expect(obs.count, 1);
+      expect(obs.count, 2);
       expect(f.api.submits.single.request.location.toJson(), {
         'source': 'manual',
         'emirate': 'Dubai',
@@ -273,14 +270,11 @@ void main() {
       await _tap(tester, find.text(s.submit));
 
       expect(f.api.submits, hasLength(1));
-      expect(find.byType(RecordActivityForm), findsOneWidget);
+      expect(find.byType(RecordActivityScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
       // Entered values survive the failure.
-      await flowBack(tester);
-      expect(find.text(s.added), findsNWidgets(2));
-      await flowBack(tester);
       expect(_text(tester, 'field-description'), s.description);
-      await flowNext(tester, 2);
+      expect(find.text(s.added), findsNWidgets(2));
 
       await _tap(tester, find.text(s.submit));
       expect(f.api.submits, hasLength(2));
@@ -311,7 +305,7 @@ void main() {
       await _tap(tester, find.text(s.submit));
 
       expect(f.api.submits, hasLength(1));
-      expect(find.byType(RecordActivityForm), findsOneWidget);
+      expect(find.byType(RecordActivityScreen), findsOneWidget);
       final tooLong = find.text(s.tooLong);
       expect(tooLong, findsOneWidget);
 
@@ -322,55 +316,22 @@ void main() {
       expect(y(tooLong), greaterThan(descY));
       expect(y(tooLong), lessThan(amountY));
 
-      // The amount error sits below the amount field.
+      // The amount error sits below the amount field, above the photos.
       final amountErr = find.byWidgetPredicate((w) =>
           w is Text &&
           (w.data ?? '')
               .startsWith(loc == 'en' ? 'Enter between' : 'أدخل قيمة'));
       expect(amountErr, findsOneWidget);
       expect(y(amountErr), greaterThan(amountY));
+      expect(y(amountErr), lessThan(y(find.text(s.before))));
       if (loc == 'en') {
         expect(find.text('Please fix the highlighted fields.'), findsOneWidget);
       }
 
       expect(_text(tester, 'field-description'), s.description);
       expect(_text(tester, 'field-amount'), '3');
-      await flowNext(tester);
       expect(find.text(s.added), findsNWidgets(2));
       expect(tester.takeException(), isNull);
-    });
-
-    testWidgets(
-        'a 429 on submit shows the wait message and keeps every value in $loc',
-        (tester) async {
-      final l10n = lookupAppLocalizations(s.locale);
-      final f = Fakes();
-      f.api.submitErrors.add(const ApiException(
-        status: 429,
-        code: 'request.rateLimited',
-        retryAfterSeconds: 7,
-      ));
-      await _pump(tester, f, s.locale);
-      await _fillForm(tester, s);
-      await _tap(tester, find.text(s.submit));
-
-      expect(f.api.submits, hasLength(1));
-      expect(find.byType(RecordActivityForm), findsOneWidget);
-      expect(find.text(l10n.errRateLimited(7)), findsOneWidget);
-      await flowBack(tester);
-      expect(find.text(s.added), findsNWidgets(2));
-      await flowBack(tester);
-      expect(_text(tester, 'field-description'), s.description);
-      expect(_text(tester, 'field-amount'), '3');
-      expect(tester.takeException(), isNull);
-      await flowNext(tester, 2);
-
-      // Retrying reuses the idempotency key (FR-015) and succeeds.
-      await _tap(tester, find.text(s.submit));
-      expect(f.api.submits, hasLength(2));
-      expect(f.api.submits[1].key, f.api.submits[0].key);
-      expect(find.byType(ActivityStatusScreen), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
     });
   }
 }

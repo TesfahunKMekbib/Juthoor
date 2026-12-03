@@ -111,6 +111,13 @@ class ActivityFormController extends ChangeNotifier {
   List<ActivityType> get typesInCategory =>
       _types.where((t) => t.category == category).toList();
 
+  /// Types offered as the type buttons: supported categories only, in the
+  /// fixed category order, API order within a category.
+  List<ActivityType> get selectableTypes => [
+        for (final c in supportedCategories)
+          ..._types.where((t) => t.category == c),
+      ];
+
   Future<void> loadTypes() async {
     loadingTypes = true;
     loadError = null;
@@ -136,8 +143,11 @@ class ActivityFormController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Selects the type submitted to the backend; its category follows it.
   void selectType(String id) {
-    _setType(_types.firstWhere((t) => t.id == id));
+    final t = _types.firstWhere((t) => t.id == id);
+    category = t.category;
+    _setType(t);
     notifyListeners();
   }
 

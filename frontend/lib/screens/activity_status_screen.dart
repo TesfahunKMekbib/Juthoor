@@ -9,16 +9,32 @@ import '../models/activity_models.dart';
 import '../services/activity_api.dart';
 import '../services/api_exception.dart';
 import '../services/error_messages.dart';
-import '../theme/app_theme.dart';
-import '../theme/breakpoints.dart';
-import '../widgets/app_card.dart';
-import '../widgets/page_app_bar.dart';
-import '../widgets/page_body.dart';
-import '../widgets/status_badge.dart';
+import 'home_screen.dart' show AppColors;
 import 'record_activity_screen.dart' show emirateLabel;
 
-export '../widgets/status_badge.dart'
-    show StatusChip, statusIcon, statusLabel, statusColors;
+String statusLabel(AppLocalizations l10n, ActivityStatus s) => switch (s) {
+      ActivityStatus.submitted => l10n.statusSubmitted,
+      ActivityStatus.accepted => l10n.statusAccepted,
+      ActivityStatus.returnedForCorrection => l10n.statusReturned,
+      ActivityStatus.rejected => l10n.statusRejected,
+      ActivityStatus.pendingTechnicalProcessing => l10n.statusPending,
+      ActivityStatus.draft => l10n.statusDraft,
+    };
+
+IconData statusIcon(ActivityStatus s) => switch (s) {
+      ActivityStatus.accepted => Icons.check_circle_outline,
+      ActivityStatus.rejected => Icons.cancel_outlined,
+      ActivityStatus.returnedForCorrection => Icons.undo,
+      ActivityStatus.pendingTechnicalProcessing => Icons.hourglass_empty,
+      _ => Icons.schedule,
+    };
+
+Color statusColor(ActivityStatus s) => switch (s) {
+      ActivityStatus.accepted => AppColors.greenBright,
+      ActivityStatus.rejected => const Color(0xFFFF8A80),
+      ActivityStatus.returnedForCorrection => const Color(0xFFFFCC80),
+      _ => AppColors.textSecondary,
+    };
 
 /// Explanation for each state (FR-017, FR-027); never claims proof (FR-025).
 String statusBody(AppLocalizations l10n, ActivityStatus s) => switch (s) {
@@ -54,6 +70,37 @@ String reasonText(AppLocalizations l10n, String code) =>
         ? messageForCode(l10n, code)
         : l10n.reasonGeneric;
 
+/// Status as icon + text, so it is never colour-only (NFR-015).
+class StatusChip extends StatelessWidget {
+  const StatusChip({super.key, required this.status});
+  final ActivityStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final c = statusColor(status);
+    return Container(
+      padding:
+          const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: c),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(statusIcon(status), size: 14, color: c),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(statusLabel(l10n, status),
+                style: TextStyle(fontSize: 12, color: c)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Confirmation and status of one submitted activity (FR-017, FR-051).
 /// Shows [initial] at once, then polls every [pollInterval] while the
 /// activity is submitted or pending, for at most [pollTimeout] (FR-028).
@@ -81,7 +128,6 @@ class _ActivityStatusScreenState extends State<ActivityStatusScreen>
   ActivityView? view;
   bool loading = false;
   String? errorCode;
-  Map<String, dynamic> errorParams = const {};
   Timer? _timer;
   Duration _polled = Duration.zero;
   bool _fetching = false;
@@ -162,12 +208,7 @@ class _ActivityStatusScreenState extends State<ActivityStatusScreen>
         _syncPolling();
       }
     } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          errorCode = e.code;
-          errorParams = e.messageParams;
-        });
-      }
+      if (mounted) setState(() => errorCode = e.code);
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -176,21 +217,9 @@ class _ActivityStatusScreenState extends State<ActivityStatusScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final wide = WindowSize.ofContext(context) == WindowSize.expanded;
-    final v = view;
-
-    final backButton = OutlinedButton.icon(
-      onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
-      icon: const Icon(Icons.home_outlined),
-      label: Text(l10n.backToHome),
-    );
-    final status = v == null ? null : _StatusBanner(view: v);
-    final details = v == null ? null : _Details(view: v);
-
     return Scaffold(
-      appBar: PageAppBar(
-        maxWidth: wide ? Gap.contentMaxWidth : Gap.narrowMaxWidth,
-        title: l10n.statusTitle,
+      appBar: AppBar(
+        title: Text(l10n.statusTitle),
         actions: [
           IconButton(
             tooltip: l10n.statusRefresh,
@@ -205,142 +234,33 @@ class _ActivityStatusScreenState extends State<ActivityStatusScreen>
           onRefresh: reload,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsetsDirectional.all(16),
             children: [
-              PageBody(
-                maxWidth: wide ? Gap.contentMaxWidth : Gap.narrowMaxWidth,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (loading) ...[
-                      const LinearProgressIndicator(),
-                      const SizedBox(height: Gap.m),
-                    ],
-                    if (errorCode != null) ...[
-                      _ErrorNote(
-                          message:
-                              messageForCode(l10n, errorCode!, errorParams)),
-                      const SizedBox(height: Gap.m),
-                    ],
-                    if (wide && status != null && details != null)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 5,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                status,
-                                const SizedBox(height: Gap.l),
-                                backButton,
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: Gap.l),
-                          Expanded(flex: 6, child: details),
-                        ],
-                      )
-                    else ...[
-                      if (status != null) status,
-                      if (details != null) ...[
-                        const SizedBox(height: Gap.m),
-                        details,
-                      ],
-                      const SizedBox(height: Gap.l),
-                      backButton,
-                    ],
-                  ],
+              if (loading) const LinearProgressIndicator(),
+              if (errorCode != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(bottom: 12),
+                  child: Text(
+                    messageForCode(l10n, errorCode!),
+                    style: const TextStyle(color: Color(0xFFFF8A80)),
+                  ),
+                ),
+              if (view != null) _Details(view: view!),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 52),
+                  ),
+                  onPressed: () =>
+                      Navigator.of(context).popUntil((r) => r.isFirst),
+                  child: Text(l10n.backToHome),
                 ),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _ErrorNote extends StatelessWidget {
-  const _ErrorNote({required this.message});
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.statusPalette;
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        padding: const EdgeInsets.all(Gap.m),
-        decoration: BoxDecoration(
-          color: p.errorBg,
-          borderRadius: BorderRadius.circular(AppTheme.radiusControl),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.error_outline, color: p.errorFg),
-            const SizedBox(width: Gap.s + 4),
-            Expanded(
-              child: Text(message,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: p.errorFg)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Current status, what it means, and the reason when there is one.
-class _StatusBanner extends StatelessWidget {
-  const _StatusBanner({required this.view});
-  final ActivityView view;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final v = view;
-    final c = statusColors(context, v.status);
-    final label = statusLabel(l10n, v.status);
-    final reason = v.resultReasonCode;
-    final body = theme.textTheme.bodyLarge?.copyWith(color: c.fg);
-    return Container(
-      padding: const EdgeInsets.all(Gap.l - 4),
-      decoration: BoxDecoration(
-        color: c.bg,
-        borderRadius: BorderRadius.circular(AppTheme.radiusContainer),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            liveRegion: true,
-            label: '${l10n.statusTitle}: $label',
-            excludeSemantics: true,
-            child: Row(
-              children: [
-                Icon(statusIcon(v.status), size: 32, color: c.fg),
-                const SizedBox(width: Gap.m - 4),
-                Expanded(
-                  child: Text(label,
-                      style: theme.textTheme.titleLarge?.copyWith(color: c.fg)),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: Gap.m - 4),
-          Text(statusBody(l10n, v.status), style: body),
-          if (reason != null) ...[
-            const SizedBox(height: Gap.m - 4),
-            Divider(color: c.fg.withValues(alpha: 0.3)),
-            const SizedBox(height: Gap.m - 4),
-            Text(reasonText(l10n, reason),
-                style: body?.copyWith(fontWeight: FontWeight.w600)),
-          ],
-        ],
       ),
     );
   }
@@ -354,17 +274,19 @@ class _Details extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context);
-    final theme = Theme.of(context);
     final v = view;
+    final label = statusLabel(l10n, v.status);
+    final reason = v.resultReasonCode;
 
     Widget row(String name, String value) => Padding(
-          padding: const EdgeInsetsDirectional.only(top: Gap.m),
+          padding: const EdgeInsetsDirectional.only(top: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(name, style: theme.textTheme.bodySmall),
-              const SizedBox(height: 2),
-              Text(value, style: theme.textTheme.bodyLarge),
+              Text(name,
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.textSecondary)),
+              Text(value),
             ],
           ),
         );
@@ -376,32 +298,66 @@ class _Details extends StatelessWidget {
       if (v.area != null && v.area!.isNotEmpty) v.area!,
     ].join(', ');
 
-    return AppCard(
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(
-            Gap.l - 4, 0, Gap.l - 4, Gap.l - 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            row(l10n.typeLabel, v.displayName(locale)),
-            if (v.description.isNotEmpty)
-              row(l10n.descriptionLabel, v.description),
-            for (final a in v.answers)
-              if (!(a.key == 'activityName' && v.customName != null))
-                row(a.label.of(locale), '${a.value ?? ''}'),
-            if (v.amount != null) row(l10n.amountPlain, amountText(v.amount!)),
-            if (v.acceptedAmount != null)
-              row(l10n.acceptedAmountLabel, amountText(v.acceptedAmount!)),
-            if (v.doneAt != null)
-              row(
-                l10n.dateAndTime,
-                DateFormat.yMd(locale.toString())
-                    .add_jm()
-                    .format(v.doneAt!.toLocal()),
-              ),
-            if (place.isNotEmpty) row(l10n.locationLabel, place),
-          ],
-        ),
+    return Container(
+      padding: const EdgeInsetsDirectional.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            label: '${l10n.statusTitle}: $label',
+            excludeSemantics: true,
+            child: Row(
+              children: [
+                Icon(statusIcon(v.status), color: statusColor(v.status)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(label,
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 8),
+            child: Text(statusBody(l10n, v.status)),
+          ),
+          if (reason != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 8),
+              child: Text(reasonText(l10n, reason)),
+            ),
+          const Divider(height: 24),
+          row(l10n.typeLabel, v.displayName(locale)),
+          if (v.description.isNotEmpty)
+            row(l10n.descriptionLabel, v.description),
+          for (final a in v.answers)
+            if (!(a.key == 'activityName' && v.customName != null))
+              row(a.label.of(locale), '${a.value ?? ''}'),
+          if (v.amount != null) row(l10n.amountPlain, amountText(v.amount!)),
+          if (v.acceptedAmount != null)
+            row(l10n.acceptedAmountLabel, amountText(v.acceptedAmount!)),
+          if (v.doneAt != null)
+            row(
+              l10n.dateAndTime,
+              DateFormat.yMd(locale.toString())
+                  .add_jm()
+                  .format(v.doneAt!.toLocal()),
+            ),
+          if (place.isNotEmpty) row(l10n.locationLabel, place),
+          const SizedBox(height: 16),
+          Text(
+            l10n.statusAdvisory,
+            style:
+                const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ),
+        ],
       ),
     );
   }

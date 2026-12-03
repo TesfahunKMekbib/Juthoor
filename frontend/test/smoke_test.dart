@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:juthoor/auth/auth_controller.dart';
 import 'package:juthoor/main.dart';
 import 'package:juthoor/services/activity_api.dart';
-import 'package:juthoor/services/device_services.dart';
 import 'package:provider/provider.dart';
 
 import 'fakes/fake_activity_api.dart';
@@ -14,13 +12,9 @@ void main() {
   Future<TextDirection> pumpAppAs(WidgetTester tester, Locale locale) async {
     appLocale.value = locale;
     await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider<ActivityApi>.value(value: FakeActivityApi()),
-          Provider<LocationProvider>.value(value: FakeLocationProvider()),
-          Provider<PhotoPicker>.value(value: FakePhotoPicker()),
-        ],
-        child: JuthoorApp(auth: AuthController(initiallySignedIn: true)),
+      Provider<ActivityApi>.value(
+        value: FakeActivityApi(),
+        child: const JuthoorApp(),
       ),
     );
     await tester.pumpAndSettle();

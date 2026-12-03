@@ -158,13 +158,26 @@ void main() {
     });
 
     // Impact figures are sample data until the feature is implemented, so
-    // HomeShell hides the tab (demo cleanup); the screen itself is unchanged.
-    testWidgets('HomeShell hides the Impact tab [$code] (NFR-016)',
+    // the Impact tab shows "Coming soon", never the sample screen.
+    testWidgets('HomeShell shows all tabs; Impact is coming soon [$code]',
         (tester) async {
       await pumpWithFakes(tester, const HomeShell(), Fakes(),
           locale: Locale(code));
-      expect(find.byType(ImpactScreen), findsNothing);
-      expect(find.text(l.tabImpact), findsNothing);
+      for (final t in [
+        l.tabHome,
+        l.tabActivities,
+        l.tabImpact,
+        l.tabAssistant,
+        l.tabProfile,
+      ]) {
+        expect(find.text(t), findsOneWidget, reason: t);
+      }
+      for (final t in [l.tabImpact, l.tabAssistant, l.tabProfile]) {
+        await tester.tap(find.text(t).last);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('coming-soon')), findsOneWidget);
+        expect(find.byType(ImpactScreen), findsNothing);
+      }
       expect(tester.takeException(), isNull);
     });
   }

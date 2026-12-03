@@ -6,6 +6,7 @@ import 'package:juthoor/models/activity_models.dart';
 import 'package:juthoor/services/activity_api.dart';
 import 'package:juthoor/services/api_exception.dart';
 import 'package:juthoor/services/device_services.dart';
+import 'package:juthoor/services/emirate_lookup.dart';
 import 'package:provider/provider.dart';
 
 import '../helpers/pump_app.dart';
@@ -30,7 +31,7 @@ ActivityType plantingType() => const ActivityType(
       formFields: [
         FormFieldDef(
           key: 'species',
-          label: Bilingual(en: 'Species', ar: 'الصنف'),
+          label: Bilingual(en: 'Species', ar: 'النوع'),
           type: 'text',
           required: true,
         ),
@@ -190,12 +191,30 @@ class Fakes {
     FakeActivityApi? api,
     FakeLocationProvider? location,
     FakePhotoPicker? photos,
+    FakeEmirateLookup? emirates,
   })  : api = api ?? FakeActivityApi(),
         location = location ?? FakeLocationProvider(),
-        photos = photos ?? FakePhotoPicker();
+        photos = photos ?? FakePhotoPicker(),
+        emirates = emirates ?? FakeEmirateLookup();
   final FakeActivityApi api;
   final FakeLocationProvider location;
   final FakePhotoPicker photos;
+  final FakeEmirateLookup emirates;
+}
+
+/// Answers every lookup with [result] and records the points asked about.
+class FakeEmirateLookup implements EmirateLookup {
+  FakeEmirateLookup(
+      {this.result = const EmirateFound('Dubai', area: 'Al Barsha')});
+  EmirateLookupResult result;
+  final List<(double, double, String)> calls = [];
+
+  @override
+  Future<EmirateLookupResult> lookup(double lat, double lng,
+      {String lang = 'en'}) async {
+    calls.add((lat, lng, lang));
+    return result;
+  }
 }
 
 /// Like [pumpApp] with the fake services provided to the widget tree.
@@ -214,6 +233,13 @@ Future<void> pumpWithFakes(
         Provider<ActivityApi>.value(value: fakes.api),
         Provider<LocationProvider>.value(value: fakes.location),
         Provider<PhotoPicker>.value(value: fakes.photos),
+        Provider<MapServices>.value(
+          value: MapServices(
+            lookup: fakes.emirates,
+            locate: fakes.location,
+            showTiles: false,
+          ),
+        ),
       ],
       child: app,
     ),

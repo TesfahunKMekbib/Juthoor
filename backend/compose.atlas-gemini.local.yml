@@ -1,0 +1,31 @@
+# LOCAL LIVE-DEMO override, never deployed. Points the two services at the existing Atlas data (database "test",
+# written by the Thursday backend) and turns on real Gemini verification. Use together with compose.dev.yml:
+#
+#   docker compose --env-file .env.compose --env-file .env \
+#     -f compose.yml -f compose.dev.yml -f compose.atlas-gemini.local.yml up -d --no-build --no-deps --wait \
+#     activity-service verification-service
+#
+# Secrets stay in backend/.env (MONGODB_URI, GEMINI_API_KEY) and .env.compose; only ${...} references live here.
+# MONGODB_URI in backend/.env is the cluster URI ending in "/" with no database or options, so "test" is appended.
+# Compatibility checked read-only: same participant id, photos in GridFS bucket "activityPhotos", no activity waiting
+# for verification and every verification job "done", so boot backfill and the sweeper have nothing to reprocess.
+services:
+  activity-service:
+    environment:
+      MONGODB_URI: ${MONGODB_URI:?set it in backend/.env}test
+      # The Thursday photos are in GridFS on Atlas; new photos go there too.
+      STORAGE_PROVIDER: gridfs
+    # Atlas is outside the internal-only network.
+    networks: [internal, edge]
+
+  verification-service:
+    environment:
+      MONGODB_URI: ${MONGODB_URI:?set it in backend/.env}test
+      # The real-provider guard (ADR-0012) allows Gemini only in development; this is a local demo stack.
+      NODE_ENV: development
+      AI_PROVIDER: gemini
+      # gemini-2.5-flash answers 404 "no longer available to new users" (checked 2026-12-03).
+      AI_MODEL: gemini-3.5-flash-lite
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?set it in backend/.env}
+    # Atlas and the Gemini API are outside the internal-only network.
+    networks: [internal, edge]
