@@ -241,5 +241,104 @@
         "type": "String"
       }
     }
-  }
+  },
+  "recordCollapsedBody": "اختر الفئة، وأضف الصور، وحدّد المكان والزمان. يستغرق الأمر دقيقة تقريبًا.",
+  "startRecording": "ابدأ التسجيل",
+  "closeRecording": "إغلاق",
+  "recordFlowLabel": "تسجيل نشاط خطوة بخطوة",
+  "stepActivity": "النشاط",
+  "stepEvidence": "الدليل",
+  "stepWhere": "المكان والزمان",
+  "stepProgress": "الخطوة {current} من {total}",
+  "@stepProgress": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "nextStep": "التالي",
+  "backStep": "رجوع",
+  "stepCurrentLabel": "{title}، الخطوة {current} من {total}، الحالية",
+  "@stepCurrentLabel": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "stepDoneLabel": "{title}، الخطوة {current} من {total}، مكتملة",
+  "@stepDoneLabel": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "stepTodoLabel": "{title}، الخطوة {current} من {total}",
+  "@stepTodoLabel": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "chooseActivityTitle": "ماذا فعلت؟",
+  "chooseActivityBody": "اختر الفئة، ثم نوع النشاط.",
+  "evidenceTitle": "أضف صورك",
+  "evidenceBody": "الصور الواضحة وجيدة الإضاءة تساعد المراجعة التلقائية.",
+  "whereTitle": "أين ومتى حدث ذلك؟",
+  "whereBody": "اختر الإمارة ووقت حدوث النشاط.",
+  "photoTapToAdd": "اضغط لإضافة صورة",
+  "photoChange": "اضغط للتغيير",
+  "summaryTitle": "جاهز للإرسال",
+  "summaryActivity": "النشاط",
+  "summaryAmount": "الكمية",
+  "summaryPhotos": "الصور",
+  "summaryPlace": "المكان",
+  "summaryWhen": "التاريخ والوقت",
+  "summaryPhotosCount": "{shown, plural, =1{صورة واحدة} =2{صورتان} few{{shown} صور} many{{shown} صورة} other{{shown} صورة}}",
+  "@summaryPhotosCount": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      }
+    }
+  },
+  "summaryNotSet": "غير محدد",
+  "categoryRecyclingBlurb": "تسليم مواد مفروزة إلى نقطة إعادة تدوير.",
+  "categoryWasteBlurb": "تجنب النفايات أو إعادة استخدامها أو تحويلها إلى سماد.",
+  "categoryWaterBlurb": "تقليل استهلاك المياه مع تسجيل قراءة العداد قبل وبعد.",
+  "categoryEnergyBlurb": "تقليل استهلاك الكهرباء مع تسجيل قراءة العداد قبل وبعد.",
+  "categoryOtherBlurb": "أي إجراء بيئي آخر تصفه.",
+  "howStepNumber": "الخطوة {n}",
+  "@howStepNumber": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "recordCardLabel": "تسجيل نشاط. يفتح النموذج الإرشادي."
 }

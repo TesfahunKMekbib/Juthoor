@@ -7,10 +7,13 @@ import 'package:juthoor/screens/my_activities_screen.dart';
 import 'package:juthoor/services/api_exception.dart';
 
 import 'package:juthoor/widgets/activity_cards.dart';
+import 'package:juthoor/widgets/motion.dart';
 import 'package:juthoor/widgets/record_activity_form.dart';
+import 'package:juthoor/widgets/record_flow_widgets.dart';
 
 import '../fakes/fake_activity_api.dart';
 import '../helpers/pump_app.dart';
+import 'record_activity_screen_test.dart' show tapVisible;
 
 class _FailingList extends FakeActivityApi {
   @override
@@ -55,14 +58,15 @@ void main() {
       'Add photos and details',
       'Automatic review',
       'Track its status',
+      'Step 1',
+      'Step 4',
       '\u00a9 2026 Juthoor',
     ]) {
       expect(find.text(t), findsOneWidget, reason: t);
     }
-    expect(find.byType(RecordActivityForm), findsOneWidget);
-    expect(find.text('What you did'), findsOneWidget);
-    expect(find.text('Evidence photos'), findsOneWidget);
-    expect(find.text('Where and when'), findsOneWidget);
+    // The record section starts folded up.
+    expect(find.byType(RecordActivityForm), findsNothing);
+    expect(find.text('Start recording'), findsOneWidget);
   });
 
   testWidgets('shows recent activities and counts from real data (FR-017)',
@@ -189,14 +193,66 @@ void main() {
     expect(find.byType(MyActivitiesScreen), findsOneWidget);
   });
 
-  testWidgets('the hero button scrolls to the form (smooth scroll)',
+  testWidgets('the hero button opens the record section and scrolls to it',
       (tester) async {
     await pumpWithFakes(tester, const HomeShell(), Fakes());
-    final form = find.byType(RecordActivityForm);
-    expect(tester.getTopLeft(form).dy, greaterThan(800));
+    expect(find.byType(RecordActivityForm), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Record an activity'));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(form).dy, lessThan(600));
+    final form = find.byType(RecordActivityForm);
+    expect(form, findsOneWidget);
+    final top = tester.getTopLeft(form).dy;
+    expect(top, greaterThan(0));
+    expect(top, lessThan(600));
+  });
+
+  testWidgets('tapping the collapsed card opens it; Close folds it up again',
+      (tester) async {
+    await pumpWithFakes(tester, const HomeShell(), Fakes());
+    final card = find.ancestor(
+        of: find.text('Start recording'), matching: find.byType(LiftCard));
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
+    // Tap the card itself, not its button.
+    await tester.tapAt(tester.getTopLeft(card) + const Offset(12, 12));
+    await tester.pumpAndSettle();
+    expect(find.byType(RecordActivityForm), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RecordActivityForm), findsNothing);
+    expect(find.text('Start recording'), findsOneWidget);
+  });
+
+  testWidgets('a half-filled form is kept while the section is folded up',
+      (tester) async {
+    await pumpWithFakes(tester, const HomeShell(), Fakes());
+    await tapVisible(tester, find.text('Start recording'));
+    final field = find.byKey(const ValueKey('field-description'));
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'Half way there');
+    await tester.pump();
+    await tapVisible(tester, find.text('Close'));
+    expect(find.byType(RecordActivityForm), findsNothing);
+    await tapVisible(tester, find.text('Start recording'));
+    expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('field-description')))
+            .controller!
+            .text,
+        'Half way there');
+  });
+
+  testWidgets('a category card opens the section with that category chosen',
+      (tester) async {
+    await pumpWithFakes(tester, const HomeShell(), Fakes());
+    await useTallSurface(tester, 9000);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Clean-up. ')).first,
+        warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(RecordActivityForm), findsOneWidget);
+    final tile = tester
+        .widget<CategoryTile>(find.widgetWithText(CategoryTile, 'Clean-up'));
+    expect(tile.selected, isTrue);
   });
 
   testWidgets('no side navigation at any size; phone has a menu sheet',

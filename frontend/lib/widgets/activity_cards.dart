@@ -74,7 +74,6 @@ class ActivityRowCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final date = _dateOf(context, activity);
-    final rtl = Directionality.of(context) == TextDirection.rtl;
     return LiftCard(
       onTap: onTap,
       semanticsLabel: _semantics(context, activity),
@@ -118,7 +117,7 @@ class ActivityRowCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsetsDirectional.only(end: Gap.m),
               child: Center(
-                child: Icon(rtl ? Icons.chevron_left : Icons.chevron_right,
+                child: Icon(Icons.chevron_right,
                     color: theme.colorScheme.onSurfaceVariant),
               ),
             ),

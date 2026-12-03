@@ -448,5 +448,104 @@
         "type": "String"
       }
     }
-  }
+  },
+  "recordCollapsedBody": "Pick a category, add photos and say where and when. It takes about a minute.",
+  "startRecording": "Start recording",
+  "closeRecording": "Close",
+  "recordFlowLabel": "Record an activity, step by step",
+  "stepActivity": "Activity",
+  "stepEvidence": "Evidence",
+  "stepWhere": "Where and when",
+  "stepProgress": "Step {current} of {total}",
+  "@stepProgress": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "nextStep": "Next",
+  "backStep": "Back",
+  "stepCurrentLabel": "{title}, step {current} of {total}, current",
+  "@stepCurrentLabel": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "stepDoneLabel": "{title}, step {current} of {total}, completed",
+  "@stepDoneLabel": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "stepTodoLabel": "{title}, step {current} of {total}",
+  "@stepTodoLabel": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "chooseActivityTitle": "What did you do?",
+  "chooseActivityBody": "Choose a category, then the type of activity.",
+  "evidenceTitle": "Add your photos",
+  "evidenceBody": "Clear, well-lit photos help the automatic review.",
+  "whereTitle": "Where and when did it happen?",
+  "whereBody": "Choose the emirate and the time it took place.",
+  "photoTapToAdd": "Tap to add a photo",
+  "photoChange": "Tap to change",
+  "summaryTitle": "Ready to submit",
+  "summaryActivity": "Activity",
+  "summaryAmount": "Amount",
+  "summaryPhotos": "Photos",
+  "summaryPlace": "Place",
+  "summaryWhen": "Date and time",
+  "summaryPhotosCount": "{shown, plural, =1{1 photo} other{{shown} photos}}",
+  "@summaryPhotosCount": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      }
+    }
+  },
+  "summaryNotSet": "Not set",
+  "categoryRecyclingBlurb": "Take sorted materials to a recycling point.",
+  "categoryWasteBlurb": "Avoid, reuse or compost waste.",
+  "categoryWaterBlurb": "Reduce water use and record the meter before and after.",
+  "categoryEnergyBlurb": "Reduce electricity use and record the meter before and after.",
+  "categoryOtherBlurb": "Any other environmental action you describe.",
+  "howStepNumber": "Step {n}",
+  "@howStepNumber": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "recordCardLabel": "Record an activity. Opens the guided form."
 }

@@ -264,18 +264,29 @@ class _MyActivitiesScreenState extends State<MyActivitiesScreen> {
                 },
               ),
             ],
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  SiteFooter(
-                    onHome: widget.onHome ?? () {},
-                    onActivities: () {},
-                    onRecord: widget.onRecord ?? () {},
+            // Pin the footer to the bottom on tall windows without intrinsic
+            // measurement (SliverFillRemaining(hasScrollBody: false) measures
+            // intrinsic height, which can differ from the real layout by a
+            // pixel or two and overflowed the footer).
+            SliverLayoutBuilder(
+              builder: (context, c) {
+                final fill =
+                    (c.viewportMainAxisExtent - c.precedingScrollExtent)
+                        .clamp(0.0, double.infinity);
+                return SliverToBoxAdapter(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: fill),
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: SiteFooter(
+                        onHome: widget.onHome ?? () {},
+                        onActivities: () {},
+                        onRecord: widget.onRecord ?? () {},
+                      ),
+                    ),
                   ),
-                ],
-              ),
+                );
+              },
             ),
           ],
         ),

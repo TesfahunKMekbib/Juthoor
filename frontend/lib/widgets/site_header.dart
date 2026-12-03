@@ -214,16 +214,6 @@ class _NavLink extends StatelessWidget {
   }
 }
 
-String initialsOf(String email) {
-  final local = email.split('@').first;
-  final parts =
-      local.split(RegExp(r'[._\-]')).where((p) => p.isNotEmpty).toList();
-  if (parts.isEmpty) return '?';
-  final first = parts.first[0];
-  final second = parts.length > 1 ? parts[1][0] : '';
-  return (first + second).toUpperCase();
-}
-
 class _Avatar extends StatelessWidget {
   const _Avatar({required this.email});
   final String email;
@@ -232,17 +222,7 @@ class _Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return ExcludeSemantics(
-      child: CircleAvatar(
-        radius: 18,
-        backgroundColor: scheme.secondaryContainer,
-        child: Text(
-          initialsOf(email),
-          style: Theme.of(context)
-              .textTheme
-              .labelLarge
-              ?.copyWith(color: scheme.onSecondaryContainer),
-        ),
-      ),
+      child: Icon(Icons.account_circle, size: 36, color: scheme.primary),
     );
   }
 }

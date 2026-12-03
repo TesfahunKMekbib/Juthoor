@@ -40,3 +40,22 @@ Future<void> useTallSurface(WidgetTester tester, [double height = 2400]) async {
   tester.view.physicalSize = Size(360, height);
   await tester.pumpAndSettle();
 }
+
+/// Taps the flow's Next button [times] times (guided record flow).
+Future<void> flowNext(WidgetTester tester, [int times = 1]) async {
+  for (var i = 0; i < times; i++) {
+    final f = find.byKey(const ValueKey('flow-next'));
+    await tester.ensureVisible(f);
+    await tester.pumpAndSettle();
+    await tester.tap(f);
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> flowBack(WidgetTester tester) async {
+  final f = find.byKey(const ValueKey('flow-back'));
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}

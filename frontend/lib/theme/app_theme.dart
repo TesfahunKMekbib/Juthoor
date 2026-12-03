@@ -271,6 +271,12 @@ class AppTheme {
     );
   }
 
+  /// Deep forest background for the hero, footer and image overlays. Dark in
+  /// both themes, with white text on it (contrast above 10:1).
+  static Color band(Brightness b) =>
+      b == Brightness.dark ? const Color(0xFF133220) : const Color(0xFF1E4D36);
+  static const Color onBand = Color(0xFFFFFFFF);
+
   /// Subtle elevation for raised cards (hover and feature cards only).
   static List<BoxShadow> shadow(ColorScheme s, {bool raised = false}) => [
         BoxShadow(

@@ -80,62 +80,110 @@ class PhotoSlotTile extends StatelessWidget {
         required ? l10n.photoSlotRequired(name) : l10n.photoSlotOptional(name);
     final added = photo != null;
     final status = added ? l10n.photoAddedLabel : l10n.addPhoto;
-    final radius = BorderRadius.circular(AppTheme.radiusControl);
+    final radius = BorderRadius.circular(AppTheme.radiusContainer);
+    final Widget content = added
+        ? Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.memory(
+                photo!.bytes,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) =>
+                    ColoredBox(color: scheme.surfaceContainerHigh),
+              ),
+              PositionedDirectional(
+                start: Gap.s + 4,
+                end: Gap.s + 4,
+                bottom: Gap.s + 4,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: Gap.m - 4, vertical: Gap.s),
+                    decoration: BoxDecoration(
+                      color: scheme.surface,
+                      borderRadius:
+                          BorderRadius.circular(AppTheme.radiusControl),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_circle,
+                            size: 20, color: scheme.primary),
+                        const SizedBox(width: Gap.s),
+                        Flexible(
+                          child: Text(label,
+                              style: theme.textTheme.labelLarge
+                                  ?.copyWith(color: scheme.onSurface)),
+                        ),
+                        const SizedBox(width: Gap.s),
+                        Text(status,
+                            style: theme.textTheme.labelLarge
+                                ?.copyWith(color: scheme.primary)),
+                        const SizedBox(width: Gap.s),
+                        Icon(Icons.edit_outlined,
+                            size: 18, color: scheme.onSurfaceVariant),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : Padding(
+            padding: const EdgeInsets.all(Gap.l),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.add_a_photo_outlined,
+                      size: 30, color: scheme.onPrimaryContainer),
+                ),
+                const SizedBox(height: Gap.m - 4),
+                Text(label,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleSmall),
+                const SizedBox(height: Gap.xs),
+                Text(l10n.photoTapToAdd,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: scheme.primary)),
+              ],
+            ),
+          );
     return Semantics(
       button: true,
       label: '$label, $status',
       excludeSemantics: true,
       onTap: () => _open(context),
-      child: Material(
-        color: scheme.surfaceContainerLowest,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(color: scheme.outline),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => _open(context),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 72),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(Gap.s + 4),
-              child: Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: added
-                          ? Image.memory(
-                              photo!.bytes,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => ColoredBox(
-                                  color: scheme.surfaceContainerHigh),
-                            )
-                          : ColoredBox(
-                              color: scheme.surfaceContainerHigh,
-                              child: Icon(Icons.add_a_photo_outlined,
-                                  color: scheme.onSurfaceVariant),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(width: Gap.m - 4),
-                  Expanded(
-                      child: Text(label, style: theme.textTheme.bodyLarge)),
-                  const SizedBox(width: Gap.s),
-                  if (added)
-                    Icon(Icons.check_circle, size: 20, color: scheme.primary),
-                  if (added) const SizedBox(width: Gap.xs),
-                  Flexible(
-                    child: Text(
-                      status,
-                      style: theme.textTheme.labelLarge
-                          ?.copyWith(color: scheme.primary),
-                    ),
-                  ),
-                ],
-              ),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Material(
+          color: scheme.surfaceContainerLowest,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(
+              color: added ? scheme.primary : scheme.outline,
+              width: added ? 2 : 1.5,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => _open(context),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 176),
+              child: added
+                  ? SizedBox(
+                      height: 200, width: double.infinity, child: content)
+                  : SizedBox(
+                      width: double.infinity, child: Center(child: content)),
             ),
           ),
         ),

@@ -117,6 +117,7 @@ class ActivityType {
   final String code;
   final String category;
   final Bilingual name;
+  final Bilingual? description; // localized, optional in the API
   final List<FormFieldDef> formFields;
   final AmountRule amount;
   final PhotoRules photoRules;
@@ -125,6 +126,7 @@ class ActivityType {
     required this.code,
     required this.category,
     required this.name,
+    this.description,
     required this.formFields,
     required this.amount,
     required this.photoRules,
@@ -135,6 +137,9 @@ class ActivityType {
         code: j['code'] as String,
         category: j['category'] as String,
         name: Bilingual.fromJson(j['name']),
+        description: j['description'] is Map
+            ? Bilingual.fromJson(j['description'])
+            : null,
         formFields: ((j['formFields'] as List?) ?? const [])
             .map((e) => FormFieldDef.fromJson(e as Map<String, dynamic>))
             .toList(),

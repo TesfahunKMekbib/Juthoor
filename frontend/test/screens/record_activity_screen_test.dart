@@ -7,7 +7,10 @@ import 'package:juthoor/screens/home_screen.dart';
 import 'package:juthoor/screens/record_activity_screen.dart';
 import 'package:juthoor/services/api_exception.dart';
 
+import 'package:juthoor/widgets/record_flow_widgets.dart';
+
 import '../fakes/fake_activity_api.dart';
+import '../helpers/pump_app.dart';
 
 Future<void> tapVisible(WidgetTester tester, Finder f) async {
   await tester.ensureVisible(f);
@@ -28,9 +31,11 @@ Future<void> fillValid(WidgetTester tester) async {
   await enter(tester, 'field-description', 'Planted 3 ghaf seedlings');
   await enter(tester, 'field-answer-species', 'Ghaf');
   await enter(tester, 'field-amount', '3');
+  await flowNext(tester); // evidence
   await tapVisible(tester, find.text('Photo (required)'));
   await tester.tap(find.text('Take a photo'));
   await tester.pumpAndSettle();
+  await flowNext(tester); // where and when
   await chooseEmirate(tester, 'Dubai');
   await enter(tester, 'field-area', 'Al Safa');
 }
@@ -51,7 +56,7 @@ void main() {
           locale: Locale(code));
       expect(tester.takeException(), isNull);
       // Planting and clean-up only: the fake API has no other category.
-      expect(find.byType(ChoiceChip), findsNWidgets(2));
+      expect(find.byType(CategoryTile), findsNWidgets(2));
     });
   }
 
@@ -97,14 +102,17 @@ void main() {
     expect(find.text('Species *'), findsOneWidget);
     expect(find.text('Amount (trees)'), findsOneWidget);
     expect(find.text('Between 1 and 50 trees'), findsWidgets);
+    await flowNext(tester);
     expect(find.text('Photo (required)'), findsOneWidget);
+    await flowBack(tester);
 
-    await tester.tap(find.text('Clean-up'));
+    await tester.tap(find.widgetWithText(CategoryTile, 'Clean-up'));
     await tester.pumpAndSettle();
     expect(find.text('Site type *'), findsOneWidget);
+    expect(find.text('Species *'), findsNothing);
+    await flowNext(tester);
     expect(find.text('Before (required)'), findsOneWidget);
     expect(find.text('After (required)'), findsOneWidget);
-    expect(find.text('Species *'), findsNothing);
   });
 
   testWidgets('shows a retry when types cannot load (FR-009)', (tester) async {
@@ -121,6 +129,7 @@ void main() {
 
   testWidgets('date picker forbids future dates (FR-019)', (tester) async {
     await pumpWithFakes(tester, const RecordActivityScreen(), Fakes());
+    await flowNext(tester, 2);
     await tapVisible(tester, find.byIcon(Icons.calendar_today_outlined));
     final picker = tester.widget<CalendarDatePicker>(
       find.byType(CalendarDatePicker),
@@ -131,10 +140,14 @@ void main() {
   testWidgets('validates locally without calling the server', (tester) async {
     final f = Fakes();
     await pumpWithFakes(tester, const RecordActivityScreen(), f);
+    await flowNext(tester, 2);
     await submit(tester);
+    // The flow jumps back to the first step that has an error.
+    expect(find.byKey(const ValueKey('field-description')), findsOneWidget);
     expect(find.text('Describe what you did.'), findsOneWidget);
     expect(find.text('This answer is required.'), findsOneWidget);
     expect(find.text('Enter the amount.'), findsOneWidget);
+    await flowNext(tester);
     expect(find.text('Add all the required photos.'), findsOneWidget);
     expect(f.api.submits, isEmpty);
     expect(f.location.calls, 0);
@@ -165,6 +178,7 @@ void main() {
     expect(text('field-description'), 'Planted 3 ghaf seedlings');
     expect(text('field-answer-species'), 'Ghaf');
     expect(text('field-amount'), '3');
+    await flowNext(tester);
     expect(find.text('Added'), findsOneWidget);
     expect(find.byType(RecordActivityScreen), findsOneWidget);
   });
@@ -175,6 +189,7 @@ void main() {
       (tester) async {
     await pumpWithFakes(tester, const RecordActivityScreen(), Fakes());
     final l10n = AppLocalizations.of(tester.element(find.byType(Scaffold)));
+    await flowNext(tester, 2);
     await tester.ensureVisible(find.byKey(const ValueKey('emirate')));
     expect(find.byKey(const ValueKey('emirate')), findsOneWidget);
     expect(find.byKey(const ValueKey('field-area')), findsOneWidget);
@@ -206,6 +221,9 @@ void main() {
       (tester) async {
     final f = Fakes();
     await pumpWithFakes(tester, const HomeShell(), f);
+    expect(find.byType(RecordActivityForm), findsNothing); // collapsed
+    await tester.tap(find.widgetWithText(FilledButton, 'Record an activity'));
+    await tester.pumpAndSettle();
     expect(find.byType(RecordActivityForm), findsOneWidget);
 
     await fillValid(tester);
@@ -217,11 +235,15 @@ void main() {
     expect(f.api.submits.single.request.location.toJson()['source'], 'manual');
     expect(f.location.calls, 0);
 
-    // One back step returns to home with a fresh, empty form.
+    // One back step returns to home: the section is folded up again and the
+    // next entry starts empty.
     final nav = tester.state<NavigatorState>(find.byType(Navigator));
     nav.pop();
     await tester.pumpAndSettle();
     expect(find.byType(HomeShell), findsOneWidget);
+    expect(find.byType(RecordActivityForm), findsNothing);
+    expect(find.text('Start recording'), findsOneWidget);
+    await tapVisible(tester, find.text('Start recording'));
     expect(
         tester
             .widget<TextField>(find.byKey(const ValueKey('field-description')))
@@ -248,9 +270,11 @@ void main() {
     await enter(tester, 'field-description', 'زرعت ثلاث شتلات');
     await enter(tester, 'field-answer-species', 'غاف');
     await enter(tester, 'field-amount', '3');
+    await flowNext(tester);
     await tapVisible(tester, find.text('صورة (مطلوبة)'));
     await tester.tap(find.text('التقاط صورة'));
     await tester.pumpAndSettle();
+    await flowNext(tester);
     await chooseEmirate(tester, 'دبي');
     await tapVisible(tester, find.text('إرسال النشاط'));
     expect(find.byType(ActivityStatusScreen), findsOneWidget);
@@ -262,13 +286,15 @@ void main() {
   testWidgets('photo slots and buttons meet the 48dp target (NFR-015)',
       (tester) async {
     await pumpWithFakes(tester, const RecordActivityScreen(), Fakes());
+    await flowNext(tester);
     final tile = tester.getSize(find.ancestor(
         of: find.text('Photo (required)'), matching: find.byType(InkWell)));
     expect(tile.height, greaterThanOrEqualTo(48));
+    expect(tester.getSemantics(find.text('Photo (required)')).label,
+        contains('Photo (required)'));
+    await flowNext(tester);
     await tester.ensureVisible(find.text('Submit activity'));
     expect(tester.getSize(find.byType(FilledButton)).height,
         greaterThanOrEqualTo(48));
-    expect(tester.getSemantics(find.text('Photo (required)')).label,
-        contains('Photo (required)'));
   });
 }

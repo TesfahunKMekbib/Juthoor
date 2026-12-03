@@ -203,7 +203,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       children: [
                         photo,
                         ColoredBox(
-                            color: scheme.primary.withValues(alpha: 0.55)),
+                            color: AppTheme.band(theme.brightness)
+                                .withValues(alpha: 0.72)),
                         Padding(
                           padding: const EdgeInsets.all(Gap.xxl),
                           child: Column(
@@ -217,7 +218,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 child: Text(
                                   l10n.heroTitle,
                                   style: theme.textTheme.displaySmall
-                                      ?.copyWith(color: scheme.onPrimary),
+                                      ?.copyWith(color: AppTheme.onBand),
                                 ),
                               ),
                             ],
@@ -254,7 +255,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           children: [
                             photo,
                             ColoredBox(
-                                color: scheme.primary.withValues(alpha: 0.55)),
+                                color: AppTheme.band(theme.brightness)
+                                    .withValues(alpha: 0.72)),
                             const Padding(
                               padding: EdgeInsets.all(Gap.l),
                               child: Align(

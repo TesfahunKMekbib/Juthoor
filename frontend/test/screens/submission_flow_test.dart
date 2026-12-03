@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 
 import '../fakes/fake_activity_api.dart';
 import '../helpers/pump_app.dart';
+import 'package:juthoor/widgets/record_flow_widgets.dart';
 
 /// Counts page transitions after the initial route (NFR-013).
 class _Transitions extends NavigatorObserver {
@@ -32,6 +33,7 @@ class _Strings {
   const _Strings({
     required this.locale,
     required this.record,
+    required this.startRecording,
     required this.category,
     required this.typeName,
     required this.before,
@@ -47,12 +49,14 @@ class _Strings {
     required this.description,
   });
   final Locale locale;
+  final String startRecording;
   final String record, category, typeName, before, after, take, submit;
   final String dubai, accepted, processing;
   final String tooLong, fallback, added, description;
 }
 
 const _en = _Strings(
+  startRecording: 'Start recording',
   locale: Locale('en'),
   record: 'Record an activity',
   category: 'Clean-up',
@@ -71,6 +75,7 @@ const _en = _Strings(
 );
 
 const _ar = _Strings(
+  startRecording: 'ابدأ التسجيل',
   locale: Locale('ar'),
   record: 'تسجيل نشاط',
   category: 'التنظيف',
@@ -133,10 +138,12 @@ Future<void> _enter(WidgetTester tester, String key, String text) async {
 
 /// Home -> form -> category/type -> fields -> photos (no submit yet).
 Future<void> _fillForm(WidgetTester tester, _Strings s) async {
-  // The form is embedded in the home page (no navigation needed).
+  // The form is embedded in the home page and starts folded up.
+  expect(find.byType(RecordActivityForm), findsNothing);
+  await _tap(tester, find.text(s.startRecording));
   expect(find.byType(RecordActivityForm), findsOneWidget);
 
-  await _tap(tester, find.widgetWithText(ChoiceChip, s.category));
+  await _tap(tester, find.widgetWithText(CategoryTile, s.category));
   await _tap(tester, find.byType(DropdownButtonFormField<String>).first);
   await tester.tap(find.text(s.typeName).last);
   await tester.pumpAndSettle();
@@ -146,6 +153,7 @@ Future<void> _fillForm(WidgetTester tester, _Strings s) async {
   await tester.tap(find.text('Beach').last);
   await tester.pumpAndSettle();
   await _enter(tester, 'field-amount', '3');
+  await flowNext(tester); // evidence photos
 
   for (final slot in [s.before, s.after]) {
     await _tap(tester, find.text(slot));
@@ -153,6 +161,7 @@ Future<void> _fillForm(WidgetTester tester, _Strings s) async {
     await tester.pumpAndSettle();
   }
   expect(find.text(s.added), findsNWidgets(2));
+  await flowNext(tester); // where and when
 
   // Manual location is the only mode (FR-012, AC 3, FR-020 deferred).
   await _tap(tester, find.byKey(const ValueKey('emirate')));
@@ -267,8 +276,11 @@ void main() {
       expect(find.byType(RecordActivityForm), findsOneWidget);
       expect(tester.takeException(), isNull);
       // Entered values survive the failure.
-      expect(_text(tester, 'field-description'), s.description);
+      await flowBack(tester);
       expect(find.text(s.added), findsNWidgets(2));
+      await flowBack(tester);
+      expect(_text(tester, 'field-description'), s.description);
+      await flowNext(tester, 2);
 
       await _tap(tester, find.text(s.submit));
       expect(f.api.submits, hasLength(2));
@@ -310,20 +322,20 @@ void main() {
       expect(y(tooLong), greaterThan(descY));
       expect(y(tooLong), lessThan(amountY));
 
-      // The amount error sits below the amount field, above the photos.
+      // The amount error sits below the amount field.
       final amountErr = find.byWidgetPredicate((w) =>
           w is Text &&
           (w.data ?? '')
               .startsWith(loc == 'en' ? 'Enter between' : 'أدخل قيمة'));
       expect(amountErr, findsOneWidget);
       expect(y(amountErr), greaterThan(amountY));
-      expect(y(amountErr), lessThan(y(find.text(s.before))));
       if (loc == 'en') {
         expect(find.text('Please fix the highlighted fields.'), findsOneWidget);
       }
 
       expect(_text(tester, 'field-description'), s.description);
       expect(_text(tester, 'field-amount'), '3');
+      await flowNext(tester);
       expect(find.text(s.added), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     });
@@ -345,10 +357,13 @@ void main() {
       expect(f.api.submits, hasLength(1));
       expect(find.byType(RecordActivityForm), findsOneWidget);
       expect(find.text(l10n.errRateLimited(7)), findsOneWidget);
+      await flowBack(tester);
+      expect(find.text(s.added), findsNWidgets(2));
+      await flowBack(tester);
       expect(_text(tester, 'field-description'), s.description);
       expect(_text(tester, 'field-amount'), '3');
-      expect(find.text(s.added), findsNWidgets(2));
       expect(tester.takeException(), isNull);
+      await flowNext(tester, 2);
 
       // Retrying reuses the idempotency key (FR-015) and succeeds.
       await _tap(tester, find.text(s.submit));

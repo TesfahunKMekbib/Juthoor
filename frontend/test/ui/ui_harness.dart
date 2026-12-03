@@ -19,6 +19,7 @@ import 'package:juthoor/services/activity_api.dart';
 import 'package:juthoor/services/device_services.dart';
 import 'package:juthoor/theme/app_theme.dart';
 import 'package:juthoor/widgets/activity_cards.dart';
+import '../helpers/pump_app.dart' show flowNext;
 import 'package:juthoor/widgets/site_footer.dart';
 import 'package:juthoor/widgets/site_header.dart';
 import 'package:provider/provider.dart';
@@ -58,6 +59,67 @@ List<ActivityView> sampleActivities() => [
       viewFor(cleanupType(), id: 'a4', status: ActivityStatus.submitted),
     ];
 
+/// One type per supported category, with the API's localized descriptions,
+/// so layouts and screenshots show every category the live API returns.
+List<ActivityType> allCategoryTypes() {
+  ActivityType t(String id, String cat, String en, String ar, String den,
+          String dar, String unit) =>
+      ActivityType(
+        id: id,
+        code: id.toUpperCase(),
+        category: cat,
+        name: Bilingual(en: en, ar: ar),
+        description: Bilingual(en: den, ar: dar),
+        formFields: const [],
+        amount: AmountRule(unit: unit, min: 1, max: 100),
+        photoRules: const PhotoRules(minPhotos: 1, maxPhotos: 1),
+      );
+  return [
+    plantingType(),
+    t(
+        't-recycle',
+        'recycling',
+        'Recycling',
+        'إعادة التدوير',
+        'Take sorted materials to a recycling point.',
+        'تسليم مواد مفروزة إلى نقطة إعادة تدوير.',
+        'kg'),
+    t(
+        't-waste',
+        'waste',
+        'Waste reduction',
+        'تقليل النفايات',
+        'Avoid, reuse or compost waste.',
+        'تجنب النفايات أو إعادة استخدامها أو تحويلها إلى سماد.',
+        'kg'),
+    t(
+        't-water',
+        'water',
+        'Water conservation',
+        'ترشيد المياه',
+        'Reduce water use; record the meter before and after.',
+        'تقليل استهلاك المياه مع تسجيل قراءة العداد قبل وبعد.',
+        'liters'),
+    t(
+        't-energy',
+        'energy',
+        'Energy conservation',
+        'ترشيد الطاقة',
+        'Reduce electricity use; record the meter before and after.',
+        'تقليل استهلاك الكهرباء مع تسجيل قراءة العداد قبل وبعد.',
+        'kWh'),
+    cleanupType(),
+    t(
+        't-other',
+        'other',
+        'Other activity',
+        'نشاط آخر',
+        'Any other environmental action you describe.',
+        'أي إجراء بيئي آخر تصفه.',
+        'items'),
+  ];
+}
+
 /// Screens exercised by the layout tests and the screenshot tool.
 Map<String, UiScreen> uiScreens() => {
       'login': UiScreen(() => const LoginScreen(), signedIn: false),
@@ -81,7 +143,28 @@ Map<String, UiScreen> uiScreens() => {
           await tester.pumpAndSettle();
         },
       ),
-      'record': UiScreen(() => const RecordActivityScreen(), pushed: true),
+      'home_open': UiScreen(
+        () => const HomeShell(),
+        fullPage: true,
+        after: (tester, locale) async {
+          final start =
+              find.text(lookupAppLocalizations(locale).startRecording);
+          await tester.ensureVisible(start);
+          await tester.pumpAndSettle();
+          await tester.tap(start);
+          await tester.pumpAndSettle();
+        },
+      ),
+      'record_step1': UiScreen(() => const RecordActivityScreen(),
+          pushed: true, fullPage: true),
+      'record_step2': UiScreen(() => const RecordActivityScreen(),
+          pushed: true,
+          fullPage: true,
+          after: (tester, locale) => flowNext(tester)),
+      'record_step3': UiScreen(() => const RecordActivityScreen(),
+          pushed: true,
+          fullPage: true,
+          after: (tester, locale) => flowNext(tester, 2)),
       'status_accepted': UiScreen(
           () => ActivityStatusScreen(
                 activityId: 'a1',
@@ -154,6 +237,7 @@ Future<void> pumpUi(
   addTearDown(tester.view.reset);
   final navKey = GlobalKey<NavigatorState>();
   final fakes = Fakes();
+  fakes.api.types = allCategoryTypes();
   fakes.api.activities = sampleActivities();
   await tester.pumpWidget(
     MultiProvider(
@@ -220,7 +304,27 @@ Future<void> fitToPage(WidgetTester tester, Size size,
   tester.view.physicalSize = Size(size.width, probeHeight) * pixelRatio;
   await tester.pumpAndSettle();
   final footer = find.byType(SiteFooter);
-  if (footer.evaluate().isEmpty) return;
+  if (footer.evaluate().isEmpty) {
+    // No footer: grow the surface by the scrollable's remaining extent.
+    for (var pass = 0; pass < 2; pass++) {
+      tester.view.physicalSize = Size(size.width, size.height) * pixelRatio;
+      await tester.pumpAndSettle();
+      final scrollables = find.byType(Scrollable);
+      var extra = 0.0;
+      for (var i = 0; i < scrollables.evaluate().length; i++) {
+        final st = tester.state<ScrollableState>(scrollables.at(i));
+        if (st.axisDirection == AxisDirection.down) {
+          extra = st.position.maxScrollExtent > extra
+              ? st.position.maxScrollExtent
+              : extra;
+        }
+      }
+      tester.view.physicalSize =
+          Size(size.width, size.height + extra.ceilToDouble()) * pixelRatio;
+      await tester.pumpAndSettle();
+    }
+    return;
+  }
   var bottom = tester.getRect(footer.last).bottom;
   final rows = find.byType(ActivityRowCard);
   if (rows.evaluate().isNotEmpty) {

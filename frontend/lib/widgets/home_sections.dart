@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../models/activity_models.dart';
 import '../services/error_messages.dart';
+import '../state/activity_form_controller.dart' show supportedCategories;
 import '../theme/app_theme.dart';
 import '../theme/breakpoints.dart';
 import 'activity_cards.dart';
@@ -25,7 +26,7 @@ class HeroSection extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return SectionBand(
-      color: scheme.primary,
+      color: AppTheme.band(theme.brightness),
       child: LayoutBuilder(
         builder: (context, c) {
           final wide = c.maxWidth >= 840;
@@ -34,7 +35,7 @@ class HeroSection extends StatelessWidget {
                   : (c.maxWidth >= 600
                       ? theme.textTheme.displayMedium
                       : theme.textTheme.displaySmall))
-              ?.copyWith(color: scheme.onPrimary);
+              ?.copyWith(color: AppTheme.onBand);
           final text = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -48,7 +49,7 @@ class HeroSection extends StatelessWidget {
                 child: Text(
                   l10n.heroBody,
                   style: theme.textTheme.bodyLarge?.copyWith(
-                      color: scheme.onPrimary.withValues(alpha: 0.9),
+                      color: AppTheme.onBand.withValues(alpha: 0.9),
                       fontSize: 18),
                 ),
               ),
@@ -70,9 +71,9 @@ class HeroSection extends StatelessWidget {
                   OutlinedButton(
                     onPressed: onExplore,
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: scheme.onPrimary,
+                      foregroundColor: AppTheme.onBand,
                       side: BorderSide(
-                          color: scheme.onPrimary.withValues(alpha: 0.7)),
+                          color: AppTheme.onBand.withValues(alpha: 0.7)),
                       minimumSize: const Size(64, 56),
                     ),
                     child: Text(l10n.exploreActivities),
@@ -168,15 +169,15 @@ class StatsSection extends StatelessWidget {
 class CategoriesSection extends StatelessWidget {
   const CategoriesSection({
     super.key,
-    required this.categories,
+    required this.types,
     required this.errorCode,
     required this.errorParams,
     required this.onRetry,
     required this.onPick,
   });
 
-  /// null while loading.
-  final List<String>? categories;
+  /// The activity types the API returned; null while loading.
+  final List<ActivityType>? types;
   final String? errorCode;
   final Map<String, dynamic> errorParams;
   final VoidCallback onRetry;
@@ -187,7 +188,13 @@ class CategoriesSection extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final cats = categories;
+    final locale = Localizations.localeOf(context);
+    final cats = types == null
+        ? null
+        : [
+            for (final c in supportedCategories)
+              if (types!.any((t) => t.category == c)) c,
+          ];
     final Widget body;
     if (errorCode != null) {
       body = MessageView.error(context,
@@ -220,7 +227,7 @@ class CategoriesSection extends StatelessWidget {
                         Text(categoryTitle(l10n, cat),
                             style: theme.textTheme.headlineSmall),
                         const SizedBox(height: Gap.s),
-                        Text(categoryBlurb(l10n, cat),
+                        Text(categoryDescription(l10n, locale, cat, types!),
                             style: theme.textTheme.bodyMedium
                                 ?.copyWith(color: scheme.onSurfaceVariant)),
                         const SizedBox(height: Gap.m),
@@ -232,9 +239,7 @@ class CategoriesSection extends StatelessWidget {
                                     ?.copyWith(color: scheme.primary)),
                             const SizedBox(width: Gap.xs),
                             Icon(
-                              Directionality.of(context) == TextDirection.rtl
-                                  ? Icons.arrow_back
-                                  : Icons.arrow_forward,
+                              Icons.arrow_forward,
                               size: 18,
                               color: scheme.primary,
                             ),
@@ -266,26 +271,145 @@ class CategoriesSection extends StatelessWidget {
   }
 }
 
-/// D. Heading for the embedded form; [form] is the shared form widget.
+/// D. The record section. Collapsed it is one inviting card; opened it shows
+/// the guided form. The form stays built while collapsed so a half-filled
+/// entry is kept.
 class RecordSection extends StatelessWidget {
-  const RecordSection({super.key, required this.form});
+  const RecordSection({
+    super.key,
+    required this.open,
+    required this.onOpen,
+    required this.onClose,
+    required this.form,
+    this.anchorKey,
+  });
+
+  /// Attach to the content so callers can scroll it into view.
+  final Key? anchorKey;
+  final bool open;
+  final VoidCallback onOpen;
+  final VoidCallback onClose;
   final Widget form;
+
+  Widget _collapsedCard(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final wide = MediaQuery.sizeOf(context).width >= 840;
+    final text = Padding(
+      padding: EdgeInsets.all(wide ? Gap.xl + 8 : Gap.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ExcludeSemantics(
+            child: Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.edit_note, size: 30, color: scheme.onPrimary),
+            ),
+          ),
+          const SizedBox(height: Gap.l),
+          Semantics(
+            header: true,
+            child: Text(l10n.recordActivityTitle,
+                style: theme.textTheme.headlineMedium
+                    ?.copyWith(color: scheme.onPrimaryContainer)),
+          ),
+          const SizedBox(height: Gap.s + 4),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Text(l10n.recordCollapsedBody,
+                style: theme.textTheme.bodyLarge
+                    ?.copyWith(color: scheme.onPrimaryContainer)),
+          ),
+          const SizedBox(height: Gap.l),
+          FilledButton.icon(
+            onPressed: onOpen,
+            style: FilledButton.styleFrom(minimumSize: const Size(64, 56)),
+            iconAlignment: IconAlignment.end,
+            icon: const Icon(Icons.arrow_forward),
+            label: Text(l10n.startRecording),
+          ),
+        ],
+      ),
+    );
+    final image = ExcludeSemantics(
+      child: Image.asset('assets/images/planting.jpg',
+          fit: BoxFit.cover, cacheWidth: 900),
+    );
+    return LiftCard(
+      onTap: onOpen,
+      color: scheme.primaryContainer,
+      radius: AppTheme.radiusLarge,
+      bordered: false,
+      semanticsLabel: '${l10n.recordActivityTitle}. ${l10n.startRecording}',
+      child: wide
+          ? IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 6, child: text),
+                  Expanded(flex: 4, child: image),
+                ],
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(height: 160, child: image),
+                text,
+              ],
+            ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return SectionBand(
       color: Theme.of(context).colorScheme.surface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Reveal(
-            child: SectionHeading(
-                title: l10n.recordActivityTitle, body: l10n.recordSectionBody),
-          ),
-          const SizedBox(height: Gap.xl),
-          form,
-        ],
+      child: AnimatedSize(
+        key: anchorKey,
+        duration: reducedMotion(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 450),
+        curve: Curves.easeInOutCubic,
+        alignment: Alignment.topCenter,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!open)
+              _collapsedCard(context)
+            else ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: SectionHeading(
+                        title: l10n.recordActivityTitle,
+                        body: l10n.recordSectionBody),
+                  ),
+                  const SizedBox(width: Gap.m),
+                  TextButton.icon(
+                    onPressed: onClose,
+                    icon: const Icon(Icons.close),
+                    label: Text(l10n.closeRecording),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Gap.xl),
+            ],
+            Offstage(
+              offstage: !open,
+              child: TickerMode(enabled: open, child: form),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -356,10 +480,8 @@ class RecentSection extends StatelessWidget {
                   TextButton.icon(
                     onPressed: onViewAll,
                     iconAlignment: IconAlignment.end,
-                    icon: Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.arrow_back
-                          : Icons.arrow_forward,
+                    icon: const Icon(
+                      Icons.arrow_forward,
                       size: 18,
                     ),
                     label: Text(l10n.viewAllActivities),
@@ -385,10 +507,10 @@ class HowItWorksSection extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final steps = [
-      (l10n.howStep1Title, l10n.howStep1Body),
-      (l10n.howStep2Title, l10n.howStep2Body),
-      (l10n.howStep3Title, l10n.howStep3Body),
-      (l10n.howStep4Title, l10n.howStep4Body),
+      (Icons.edit_note, l10n.howStep1Title, l10n.howStep1Body),
+      (Icons.add_a_photo_outlined, l10n.howStep2Title, l10n.howStep2Body),
+      (Icons.fact_check_outlined, l10n.howStep3Title, l10n.howStep3Body),
+      (Icons.track_changes, l10n.howStep4Title, l10n.howStep4Body),
     ];
     return SectionBand(
       color: scheme.surface,
@@ -410,22 +532,32 @@ class HowItWorksSection extends StatelessWidget {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            width: 52,
-                            height: 52,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: scheme.primary,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Text('${i + 1}',
-                                style: theme.textTheme.titleLarge
-                                    ?.copyWith(color: scheme.onPrimary)),
+                          Row(
+                            children: [
+                              ExcludeSemantics(
+                                child: Container(
+                                  width: 52,
+                                  height: 52,
+                                  decoration: BoxDecoration(
+                                    color: scheme.primary,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(steps[i].$1,
+                                      color: scheme.onPrimary),
+                                ),
+                              ),
+                              const SizedBox(width: Gap.m - 4),
+                              Flexible(
+                                child: Text(l10n.howStepNumber(i + 1),
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                        color: scheme.onSurfaceVariant)),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: Gap.m),
-                          Text(steps[i].$1, style: theme.textTheme.titleMedium),
+                          Text(steps[i].$2, style: theme.textTheme.titleMedium),
                           const SizedBox(height: Gap.s),
-                          Text(steps[i].$2,
+                          Text(steps[i].$3,
                               style: theme.textTheme.bodyMedium
                                   ?.copyWith(color: scheme.onSurfaceVariant)),
                         ],

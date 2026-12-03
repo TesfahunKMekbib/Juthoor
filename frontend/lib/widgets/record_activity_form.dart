@@ -14,6 +14,10 @@ import '../widgets/app_card.dart';
 import '../widgets/state_views.dart';
 import '../state/activity_form_controller.dart';
 import '../widgets/photo_slot_tile.dart';
+import 'category_visuals.dart';
+import 'motion.dart';
+import 'record_flow_widgets.dart';
+import 'section_band.dart';
 
 String categoryLabel(AppLocalizations l10n, String id) => switch (id) {
       'planting' => l10n.categoryPlanting,
@@ -63,6 +67,11 @@ class RecordActivityFormState extends State<RecordActivityForm> {
   final amount = TextEditingController();
   final area = TextEditingController();
   final Map<String, TextEditingController> answerControllers = {};
+
+  /// Current step of the guided flow and the furthest one reached.
+  int step = 0;
+  int reached = 0;
+  static const _lastStep = 2;
 
   @override
   void initState() {
@@ -131,6 +140,44 @@ class RecordActivityFormState extends State<RecordActivityForm> {
       widget.onSubmitted(view);
     } else if (c.photoPickFailed) {
       _snack(AppLocalizations.of(context).photoPickFailed);
+    } else if (c.errors.isNotEmpty) {
+      _goTo(_firstErrorStep(), scroll: true);
+    }
+  }
+
+  /// The step holding the first error: the activity step for type,
+  /// description, answers and amount; evidence for photos; otherwise the
+  /// last step (date, place and errors without a field).
+  int _firstErrorStep() {
+    final keys = {
+      for (final f in c.type?.formFields ?? <FormFieldDef>[]) f.key
+    };
+    final onActivity = ['activityType', 'description', 'amount']
+            .any((s) => c.errorsFor(s).isNotEmpty) ||
+        keys.any((k) => c.answerErrors(k).isNotEmpty);
+    if (onActivity) return 0;
+    if (c.errorsFor('photos').isNotEmpty) return 1;
+    return _lastStep;
+  }
+
+  void _goTo(int i, {bool scroll = true}) {
+    if (i == step) return;
+    setState(() {
+      step = i;
+      if (i > reached) reached = i;
+    });
+    if (scroll) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Scrollable.ensureVisible(
+          context,
+          alignment: 0.04,
+          duration: reducedMotion(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 300),
+          curve: Curves.easeInOutCubic,
+        );
+      });
     }
   }
 
@@ -203,18 +250,24 @@ class RecordActivityFormState extends State<RecordActivityForm> {
     );
   }
 
-  Widget buildCategories(AppLocalizations l10n) => Wrap(
-        spacing: Gap.s,
-        runSpacing: Gap.s,
-        children: [
-          for (final category in c.categories)
-            ChoiceChip(
-              label: Text(categoryLabel(l10n, category)),
-              selected: c.category == category,
-              onSelected: (_) => c.selectCategory(category),
-            ),
-        ],
-      );
+  Widget buildCategories(AppLocalizations l10n, Locale locale) {
+    final cats = c.categories;
+    final cols = MediaQuery.sizeOf(context).width >= 600 ? 3 : 2;
+    return EqualGrid(
+      columns: cols.clamp(1, cats.length),
+      gap: Gap.m,
+      children: [
+        for (final category in cats)
+          CategoryTile(
+            category: category,
+            title: categoryLabel(l10n, category),
+            description: categoryDescription(l10n, locale, category, c.types),
+            selected: c.category == category,
+            onTap: () => c.selectCategory(category),
+          ),
+      ],
+    );
+  }
 
   Widget buildActivityType(AppLocalizations l10n, Locale locale) {
     final options = c.typesInCategory;
@@ -492,10 +545,9 @@ class RecordActivityFormState extends State<RecordActivityForm> {
     );
   }
 
-  Widget _submitButton(AppLocalizations l10n, {double minWidth = 0}) =>
-      FilledButton(
+  Widget _submitButton(AppLocalizations l10n) => FilledButton(
         onPressed: c.submitting ? null : submit,
-        style: FilledButton.styleFrom(minimumSize: Size(minWidth, 52)),
+        style: FilledButton.styleFrom(minimumSize: const Size(200, 52)),
         child: c.submitting
             ? Semantics(
                 label: l10n.submittingLabel,
@@ -508,44 +560,192 @@ class RecordActivityFormState extends State<RecordActivityForm> {
             : Text(l10n.submitActivity),
       );
 
-  /// Errors and the actions. On wide windows this is one full-width row under
-  /// both columns, with the buttons at the end.
-  Widget buildFooter(AppLocalizations l10n, {required bool wide}) {
-    final general = c.generalErrorCode;
-    final errors = [
-      if (general != null)
-        errorsText([
-          FieldError(field: '', code: general, params: c.generalErrorParams),
-        ]),
-      errorsText(c.unplacedErrors),
-    ];
-    if (!wide) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  List<FlowStep> _steps(AppLocalizations l10n) => [
+        FlowStep(icon: Icons.category_outlined, title: l10n.stepActivity),
+        FlowStep(icon: Icons.add_a_photo_outlined, title: l10n.stepEvidence),
+        FlowStep(icon: Icons.place_outlined, title: l10n.stepWhere),
+      ];
+
+  Widget _stepHeading(String title, String body) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: Gap.l - 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ...errors,
-          const SizedBox(height: Gap.m),
-          _submitButton(l10n),
+          Semantics(
+            header: true,
+            child: Text(title, style: theme.textTheme.headlineSmall),
+          ),
+          const SizedBox(height: Gap.xs),
+          Text(body,
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
-      );
-    }
+      ),
+    );
+  }
+
+  Widget _stepActivity(AppLocalizations l10n, Locale locale) {
+    final t = c.type;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ...errors,
+        _stepHeading(l10n.chooseActivityTitle, l10n.chooseActivityBody),
+        buildCategories(l10n, locale),
+        const SizedBox(height: Gap.l - 4),
+        buildActivityType(l10n, locale),
+        if (t != null) ...[
+          const SizedBox(height: Gap.m),
+          buildDescription(l10n),
+          for (final f in t.formFields) buildFormField(f, l10n, locale),
+          const SizedBox(height: Gap.m),
+          buildAmount(l10n),
+        ],
+      ],
+    );
+  }
+
+  Widget _stepEvidence(AppLocalizations l10n) {
+    final t = c.type;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _stepHeading(l10n.evidenceTitle, l10n.evidenceBody),
+        if (t != null) buildPhotos(l10n, showTitle: false),
+      ],
+    );
+  }
+
+  Widget _summary(AppLocalizations l10n, Locale locale) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final t = c.type;
+    final localeName = locale.toString();
+    final place = [
+      if (c.emirate != null) emirateLabel(l10n, c.emirate!),
+      if (c.area.trim().isNotEmpty) c.area.trim(),
+    ].join(', ');
+    final rule = t?.amount;
+    final unit = rule == null
+        ? ''
+        : unitLabel(l10n, rule.optional ? (c.amountUnit ?? '') : rule.unit);
+    final amountText = c.amountText.trim().isEmpty
+        ? l10n.summaryNotSet
+        : '${c.amountText.trim()} $unit'.trim();
+    final photoCount = c.photos.length;
+    return Container(
+      padding: const EdgeInsets.all(Gap.m),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(AppTheme.radiusContainer),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(l10n.summaryTitle,
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(color: scheme.onPrimaryContainer)),
+          ),
+          const SizedBox(height: Gap.s),
+          DefaultTextStyle.merge(
+            style: TextStyle(color: scheme.onPrimaryContainer),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SummaryRow(
+                    icon: categoryIcon(c.category ?? 'other'),
+                    caption: l10n.summaryActivity,
+                    value: t?.name.of(locale) ?? l10n.summaryNotSet),
+                SummaryRow(
+                    icon: Icons.straighten,
+                    caption: l10n.summaryAmount,
+                    value: amountText),
+                SummaryRow(
+                    icon: Icons.photo_library_outlined,
+                    caption: l10n.summaryPhotos,
+                    value: l10n.summaryPhotosCount(photoCount)),
+                SummaryRow(
+                    icon: Icons.place_outlined,
+                    caption: l10n.summaryPlace,
+                    value: place.isEmpty ? l10n.summaryNotSet : place),
+                SummaryRow(
+                    icon: Icons.event_outlined,
+                    caption: l10n.summaryWhen,
+                    value: '${DateFormat.yMd(localeName).format(c.doneAt)}  '
+                        '${TimeOfDay.fromDateTime(c.doneAt).format(context)}'),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stepWhere(AppLocalizations l10n, Locale locale) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _stepHeading(l10n.whereTitle, l10n.whereBody),
+          buildLocation(l10n, showTitle: false),
+          const SizedBox(height: Gap.m),
+          buildDateTime(l10n),
+          const SizedBox(height: Gap.l),
+          _summary(l10n, locale),
+        ],
+      );
+
+  /// Errors that belong to no visible field, then the Back/Next/Submit row.
+  Widget _actions(AppLocalizations l10n) {
+    final general = c.generalErrorCode;
+    final onLast = step == _lastStep;
+    final canNext = step != 0 || c.type != null;
+    // Arrow icons mirror themselves in RTL.
+    const backIcon = Icons.arrow_back;
+    const nextIcon = Icons.arrow_forward;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (general != null)
+          errorsText([
+            FieldError(field: '', code: general, params: c.generalErrorParams),
+          ]),
+        errorsText(c.unplacedErrors),
         const SizedBox(height: Gap.m),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: Gap.m,
+          runSpacing: Gap.m,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (widget.showCancel) ...[
+            if (step > 0)
+              OutlinedButton.icon(
+                key: const ValueKey('flow-back'),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
+                onPressed: () => _goTo(step - 1),
+                icon: const Icon(backIcon),
+                label: Text(l10n.backStep),
+              )
+            else if (widget.showCancel)
               OutlinedButton(
                 style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
                 onPressed: () => Navigator.of(context).maybePop(),
                 child: Text(l10n.cancelButton),
+              )
+            else
+              const SizedBox.shrink(),
+            if (onLast)
+              _submitButton(l10n)
+            else
+              FilledButton.icon(
+                key: const ValueKey('flow-next'),
+                style: FilledButton.styleFrom(minimumSize: const Size(140, 52)),
+                iconAlignment: IconAlignment.end,
+                onPressed: canNext ? () => _goTo(step + 1) : null,
+                icon: const Icon(nextIcon),
+                label: Text(l10n.nextStep),
               ),
-              const SizedBox(width: Gap.m),
-            ],
-            _submitButton(l10n, minWidth: 200),
           ],
         ),
       ],
@@ -566,74 +766,64 @@ class RecordActivityFormState extends State<RecordActivityForm> {
         onRetry: c.loadTypes,
       );
     }
-    final t = c.type;
     final wide = WindowSize.ofContext(context) == WindowSize.expanded;
-
-    final activity = section(l10n.formSectionWhat, [
-      buildCategories(l10n),
-      const SizedBox(height: Gap.l - 4),
-      buildActivityType(l10n, locale),
-      if (t != null) ...[
-        const SizedBox(height: Gap.m),
-        buildDescription(l10n),
-        for (final f in t.formFields) buildFormField(f, l10n, locale),
-        const SizedBox(height: Gap.m),
-        buildAmount(l10n),
-      ],
-    ]);
-    final photos = t == null
-        ? null
-        : section(l10n.formSectionEvidence, [
-            buildPhotos(l10n, showTitle: false),
-          ]);
-    final whenWhere = section(l10n.formSectionWhere, [
-      buildLocation(l10n, showTitle: false),
-      const SizedBox(height: Gap.m),
-      buildDateTime(l10n),
-    ]);
-    final footer = buildFooter(l10n, wide: wide);
-
-    return wide
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: activity),
-                  const SizedBox(width: Gap.l),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (photos != null) ...[
-                          photos,
-                          const SizedBox(height: Gap.l),
-                        ],
-                        whenWhere,
-                      ],
+    final steps = _steps(l10n);
+    final progress = StepProgress(
+      steps: steps,
+      current: step,
+      reached: reached,
+      vertical: wide,
+      onSelect: (i) => _goTo(i),
+    );
+    final content = TweenAnimationBuilder<double>(
+      key: ValueKey('step-$step'),
+      tween: Tween(begin: reducedMotion(context) ? 1 : 0, end: 1),
+      duration: const Duration(milliseconds: 220),
+      builder: (context, v, child) => Opacity(opacity: v, child: child),
+      child: switch (step) {
+        0 => _stepActivity(l10n, locale),
+        1 => _stepEvidence(l10n),
+        _ => _stepWhere(l10n, locale),
+      },
+    );
+    final card = AppCard(
+      child: Padding(
+        padding: EdgeInsets.all(wide ? Gap.xl : Gap.m + 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [content, _actions(l10n)],
+        ),
+      ),
+    );
+    return Semantics(
+      container: true,
+      label: l10n.recordFlowLabel,
+      child: wide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 240,
+                  child: AppCard(
+                    child: Padding(
+                      padding: const EdgeInsets.all(Gap.l - 4),
+                      child: progress,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: Gap.l),
-              footer,
-            ],
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              activity,
-              if (photos != null) ...[
-                const SizedBox(height: Gap.m),
-                photos,
+                ),
+                const SizedBox(width: Gap.l),
+                Expanded(child: card),
               ],
-              const SizedBox(height: Gap.m),
-              whenWhere,
-              const SizedBox(height: Gap.l),
-              footer,
-            ],
-          );
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                progress,
+                const SizedBox(height: Gap.l - 4),
+                card,
+              ],
+            ),
+    );
   }
 
   @override

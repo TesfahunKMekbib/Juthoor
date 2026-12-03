@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../theme/app_theme.dart';
 import '../theme/breakpoints.dart';
 import 'brand.dart';
 import 'section_band.dart';
@@ -22,12 +23,11 @@ class SiteFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final wide = MediaQuery.sizeOf(context).width >= 1000;
 
     Widget link(String label, VoidCallback onTap) => TextButton(
           onPressed: onTap,
-          style: TextButton.styleFrom(foregroundColor: scheme.onPrimary),
+          style: TextButton.styleFrom(foregroundColor: AppTheme.onBand),
           child: Text(label),
         );
 
@@ -41,7 +41,7 @@ class SiteFooter extends StatelessWidget {
           child: Text(
             l10n.footerTagline,
             style: theme.textTheme.bodyMedium
-                ?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.85)),
+                ?.copyWith(color: AppTheme.onBand.withValues(alpha: 0.85)),
           ),
         ),
       ],
@@ -56,7 +56,7 @@ class SiteFooter extends StatelessWidget {
     );
 
     return SectionBand(
-      color: scheme.primary,
+      color: AppTheme.band(theme.brightness),
       padTop: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -72,12 +72,12 @@ class SiteFooter extends StatelessWidget {
             links,
           ],
           const SizedBox(height: Gap.l),
-          Divider(color: scheme.onPrimary.withValues(alpha: 0.2)),
+          Divider(color: AppTheme.onBand.withValues(alpha: 0.2)),
           const SizedBox(height: Gap.m),
           Text(
             l10n.footerRights,
             style: theme.textTheme.bodySmall
-                ?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.85)),
+                ?.copyWith(color: AppTheme.onBand.withValues(alpha: 0.85)),
           ),
         ],
       ),

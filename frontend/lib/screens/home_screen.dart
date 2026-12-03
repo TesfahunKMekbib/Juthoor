@@ -6,7 +6,6 @@ import '../auth/auth_controller.dart';
 import '../models/activity_models.dart';
 import '../services/activity_api.dart';
 import '../services/api_exception.dart';
-import '../state/activity_form_controller.dart';
 import '../widgets/home_sections.dart';
 import '../widgets/motion.dart';
 import '../widgets/record_activity_form.dart';
@@ -122,24 +121,25 @@ class _HomePageState extends State<HomePage> {
   String? errorCode;
   Map<String, dynamic> errorParams = const {};
 
-  List<String>? categories;
+  List<ActivityType>? types;
+  bool _recordOpen = false;
   String? typesErrorCode;
   Map<String, dynamic> typesErrorParams = const {};
 
   @override
   void initState() {
     super.initState();
-    widget.recordRequests?.addListener(_scrollToRecord);
+    widget.recordRequests?.addListener(_openRecord);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       load();
       loadCategories();
-      if (widget.startAtRecord) _scrollToRecord();
+      if (widget.startAtRecord) _openRecord();
     });
   }
 
   @override
   void dispose() {
-    widget.recordRequests?.removeListener(_scrollToRecord);
+    widget.recordRequests?.removeListener(_openRecord);
     _scroll.dispose();
     super.dispose();
   }
@@ -164,13 +164,8 @@ class _HomePageState extends State<HomePage> {
     final api = context.read<ActivityApi>();
     setState(() => typesErrorCode = null);
     try {
-      final types = await api.listActivityTypes();
-      if (mounted) {
-        setState(() => categories = [
-              for (final c in supportedCategories)
-                if (types.any((t) => t.category == c)) c,
-            ]);
-      }
+      final r = await api.listActivityTypes();
+      if (mounted) setState(() => types = r);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
@@ -181,11 +176,21 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Expands the record section and scrolls it into view.
+  void _openRecord() {
+    if (!_recordOpen) setState(() => _recordOpen = true);
+    // Wait one frame so the section has started to grow.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToRecord());
+  }
+
+  void _closeRecord() => setState(() => _recordOpen = false);
+
   void _scrollToRecord() {
     final ctx = _recordKey.currentContext;
     if (ctx == null) return;
     Scrollable.ensureVisible(
       ctx,
+      alignment: 0.04,
       duration: reducedMotion(context)
           ? Duration.zero
           : const Duration(milliseconds: 700),
@@ -204,14 +209,18 @@ class _HomePageState extends State<HomePage> {
         builder: (_) =>
             ActivityStatusScreen(activityId: view.id, initial: view)));
     if (!mounted) return;
-    // A new key gives the next activity a fresh form.
-    setState(() => _formKey = GlobalKey<RecordActivityFormState>());
+    // A new key gives the next activity a fresh form; the section folds up
+    // again now that the result has been seen.
+    setState(() {
+      _formKey = GlobalKey<RecordActivityFormState>();
+      _recordOpen = false;
+    });
     load();
   }
 
   void _pickCategory(String category) {
     _formKey.currentState?.selectCategory(category);
-    _scrollToRecord();
+    _openRecord();
   }
 
   @override
@@ -227,7 +236,7 @@ class _HomePageState extends State<HomePage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             HeroSection(
-              onRecord: _scrollToRecord,
+              onRecord: _openRecord,
               onExplore: () => widget.onViewAll?.call(),
             ),
             StatsSection(
@@ -237,19 +246,20 @@ class _HomePageState extends State<HomePage> {
               onRetry: load,
             ),
             CategoriesSection(
-              categories: categories,
+              types: types,
               errorCode: typesErrorCode,
               errorParams: typesErrorParams,
               onRetry: loadCategories,
               onPick: _pickCategory,
             ),
-            KeyedSubtree(
-              key: _recordKey,
-              child: RecordSection(
-                form: RecordActivityForm(
-                  key: _formKey,
-                  onSubmitted: _submitted,
-                ),
+            RecordSection(
+              anchorKey: _recordKey,
+              open: _recordOpen,
+              onOpen: _openRecord,
+              onClose: _closeRecord,
+              form: RecordActivityForm(
+                key: _formKey,
+                onSubmitted: _submitted,
               ),
             ),
             // The overview above already shows (and can retry) a load error.
@@ -272,7 +282,7 @@ class _HomePageState extends State<HomePage> {
                 curve: Curves.easeInOutCubic,
               ),
               onActivities: () => widget.onViewAll?.call(),
-              onRecord: _scrollToRecord,
+              onRecord: _openRecord,
             ),
           ],
         ),
