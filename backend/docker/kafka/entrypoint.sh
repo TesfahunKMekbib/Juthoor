@@ -50,9 +50,13 @@ export LOG_DIR=/tmp/kafka-logs
 export KAFKA_LOG4J_OPTS="-Dlog4j2.configurationFile=file:/etc/kafka/docker/log4j2.yaml -Dkafka.logs.dir=/tmp/kafka-logs"
 export KAFKA_HEAP_OPTS="${KAFKA_HEAP_OPTS:--Xms384m -Xmx384m}"
 
-/opt/kafka/bin/kafka-storage.sh format --ignore-formatted -t "$(/opt/kafka/bin/kafka-storage.sh random-uuid | tail -n 1)" -c "$CONF" \
-  --add-scram "SCRAM-SHA-512=[name=admin,password=${KAFKA_ADMIN_PASSWORD}]" \
-  --add-scram "SCRAM-SHA-512=[name=activity-service,password=${KAFKA_ACTIVITY_PASSWORD}]" \
-  --add-scram "SCRAM-SHA-512=[name=verification-service,password=${KAFKA_VERIFICATION_PASSWORD}]" >/dev/null
+# Format only on first start. Kafka 4.x rejects `--ignore-formatted` when the (random) cluster id differs from the one
+# already stored, so a recreated container on an existing volume must skip formatting altogether.
+if [[ ! -f /var/lib/kafka/data/meta.properties ]]; then
+  /opt/kafka/bin/kafka-storage.sh format -t "$(/opt/kafka/bin/kafka-storage.sh random-uuid | tail -n 1)" -c "$CONF" \
+    --add-scram "SCRAM-SHA-512=[name=admin,password=${KAFKA_ADMIN_PASSWORD}]" \
+    --add-scram "SCRAM-SHA-512=[name=activity-service,password=${KAFKA_ACTIVITY_PASSWORD}]" \
+    --add-scram "SCRAM-SHA-512=[name=verification-service,password=${KAFKA_VERIFICATION_PASSWORD}]" >/dev/null
+fi
 
 exec /opt/kafka/bin/kafka-server-start.sh "$CONF"

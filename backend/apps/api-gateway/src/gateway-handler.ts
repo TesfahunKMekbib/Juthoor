@@ -4,6 +4,8 @@ import type { ParticipantResolver } from '../../../libs/common/identity/particip
 import { signIdentity } from '../../../libs/common/identity/gateway-signing.js';
 import type { GatewayConfig } from './gateway-config.js';
 import { applyGatewayHeaders } from './forwarded-headers.js';
+import { HEALTH_PATH } from './health-path.js';
+import type { CorsPolicy } from './cors.js';
 import { aggregateHealth, type HealthProbe, type HealthReport } from './health.js';
 import { sendError, sendJson } from './http-reply.js';
 import type { RateLimiter } from './rate-limiter.js';
@@ -27,13 +29,15 @@ export interface GatewayDeps {
   limiter: RateLimiter;
   proxy: ProxyHandler;
   probe: HealthProbe;
+  /** Opt-in CORS (CORS_ALLOWED_ORIGINS); absent = no CORS headers, OPTIONS answered by the allowlist (404). */
+  cors?: CorsPolicy | undefined;
   /** Receives method, route template, status, latency and request id only: no bodies, IDs or coordinates. */
   log: (entry: AccessLogEntry) => void;
   clock?: () => number;
   newRequestId?: () => string;
 }
 
-export const HEALTH_PATH = '/api/health';
+export { HEALTH_PATH };
 const NOT_FOUND = { status: 404, code: 'resource.notFound', message: 'Not found' } as const;
 
 /**
@@ -72,6 +76,8 @@ export function createGatewayHandler(deps: GatewayDeps) {
     res.once('finish', () =>
       deps.log({ method, route, status: res.statusCode, latencyMs: clock() - started, requestId }),
     );
+    // CORS first: a preflight is answered here, before health, the allowlist, the throttle and the proxy.
+    if (deps.cors?.handle(req, res)) return;
     const reject = (r: { status: number; code: string; message: string }, headers?: Record<string, string>) =>
       sendError(res, r.status, r.code, r.message, headers);
 

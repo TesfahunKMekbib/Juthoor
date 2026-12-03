@@ -11,6 +11,7 @@
 #   - serves the gateway as plain HTTP on 127.0.0.1:3000 so the Flutter default API_BASE_URL works (Android emulator:
 #     http://10.0.2.2:3000; physical device: `adb reverse tcp:3000 tcp:3000`). The gateway still reaches the
 #     services over verified HTTPS (the dev CA is added with NODE_EXTRA_CA_CERTS);
+#   - allows browser calls from the Flutter web dev server (CORS_ALLOWED_ORIGINS, http://localhost:8080);
 #   - seeds the activity types once (`seed` service).
 # Everything else is unchanged: TLS to Kafka, MongoDB, MinIO and between the services, SCRAM and ACLs, one published
 # port bound to loopback. Do not use this file anywhere that is reachable by other people.
@@ -56,6 +57,8 @@ services:
     environment:
       NODE_ENV: development
       JUTHOOR_DEV_PARTICIPANT: "true"
+      # Flutter web dev server (`flutter run -d chrome --web-port 8080`): exact origins allowed to call the gateway.
+      CORS_ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
       # Plain HTTP towards the app; the CA is trusted through Node's extra CA store instead of TLS_CA_FILE.
       TLS_CA_FILE: ""
       TLS_CERT_FILE: ""

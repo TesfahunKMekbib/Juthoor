@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { parseSigningKey, SigningConfigError } from '../../../libs/common/identity/gateway-signing.js';
+import { parseCorsOrigins } from './cors.js';
 import { uploadLimits } from '../../../libs/common/config/app-config.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -26,6 +27,8 @@ export interface GatewayConfig {
   upstreamTimeoutMs: number;
   /** Idle time allowed on the client socket (REQUEST_TIMEOUT_MS), e.g. a stalled upload. */
   requestTimeoutMs: number;
+  /** Exact browser origins allowed by CORS (CORS_ALLOWED_ORIGINS); empty = CORS off. */
+  corsAllowedOrigins: readonly string[];
   /** CA for the HTTPS upstream (T13, NFR-005); undefined = platform trust store. */
   upstreamCa?: Buffer;
 }
@@ -106,6 +109,7 @@ export function loadGatewayConfig(env: Env, read: (path: string) => Buffer = (p)
     }
   }
 
+  const corsAllowedOrigins = parseCorsOrigins(env['CORS_ALLOWED_ORIGINS'], production, problems);
   const upstreamTimeoutMs = intVar(env, 'UPSTREAM_TIMEOUT_MS', 30_000, 100, 600_000, problems);
   const requestTimeoutMs = intVar(env, 'REQUEST_TIMEOUT_MS', 120_000, 1000, 3_600_000, problems);
   const port = intVar(env, 'PORT', 3000, 1, 65535, problems);
@@ -121,6 +125,7 @@ export function loadGatewayConfig(env: Env, read: (path: string) => Buffer = (p)
     verificationServiceUrl,
     signingKey,
     rateLimit,
+    corsAllowedOrigins,
     upstreamTimeoutMs,
     requestTimeoutMs,
     maxBodyBytes: limits.fileSize * limits.files + MULTIPART_OVERHEAD_BYTES,
