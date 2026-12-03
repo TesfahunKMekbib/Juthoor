@@ -1,0 +1,25 @@
+# Keeps secrets, certificates and build output out of every image (plan section 5, NFR-033).
+.env
+.env.*
+**/.env
+**/.env.*
+certs
+**/certs
+**/*.pem
+**/*.key
+**/*.p12
+.claude
+CLAUDE.local.md
+.git
+node_modules
+**/node_modules
+dist
+coverage
+test
+**/test
+**/*.spec.ts
+**/*.int-spec.ts
+**/*.e2e-spec.ts
+jest*.cjs
+compose*.yml
+*.md

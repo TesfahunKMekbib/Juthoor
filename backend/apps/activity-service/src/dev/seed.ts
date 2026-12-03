@@ -39,7 +39,7 @@ export const SEED_ACTIVITY_TYPES: SeedType[] = [
     formFields: [
       {
         key: 'species',
-        label: bi('Plant species', 'نوع النبات'),
+        label: bi('Plant species', 'الصنف'),
         type: 'text',
         options: [],
         required: true,

@@ -1,0 +1,374 @@
+# Juthoor backend stack (plan arch-microservices section 5, NFR-038). Production posture: NODE_ENV=production, TLS 1.2+
+# on every link (NFR-005), Kafka SASL_SSL + SCRAM + ACLs, Mongo users per database, one MinIO identity.
+#
+#   cd backend && docker compose --env-file .env.compose up -d --build --wait
+#
+# ALWAYS pass --env-file .env.compose (untracked, see plan section 5.4): it replaces the default backend/.env, which is
+# for running the services on the host and must not leak into containers. Secrets exist ONLY as ${VAR:?} references.
+# Only the gateway is published, on 127.0.0.1:3000. Everything else lives on the internal network (no host ports, no
+# internet access). The gateway is also on `edge`, which is a normal bridge: it therefore HAS outbound internet access.
+# Accepted: it needs no outbound call (its upstreams are the two services), holds no database or storage credentials,
+# runs non-root with a read-only root and no capabilities, and a published port cannot exist on an internal-only network. Every image is pinned by digest.
+name: juthoor
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  pids_limit: 512
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-node-tls: &node-tls
+  TLS_CA_FILE: /certs/ca.pem
+  TLS_CERT_FILE: /certs/cert.pem
+  TLS_KEY_FILE: /certs/key.pem
+
+x-node-broker: &node-broker
+  BROKER_PROVIDER: kafka
+  BROKER_BROKERS: kafka:9093
+  BROKER_SECURITY_PROTOCOL: sasl_ssl
+  BROKER_SASL_MECHANISM: scram-sha-512
+  BROKER_SSL_CA_FILE: /certs/ca.pem
+  BROKER_CREATE_TOPICS: "false" # topics and ACLs come from kafka-init (plan section 7)
+
+services:
+  # One-shot: generates the dev CA and per-service certificates into the `certs` volume (plan section 5.1).
+  certs-init:
+    build: &kafka-build
+      context: ./docker/kafka
+    image: juthoor/kafka:local
+    user: "0:0"
+    entrypoint: ["bash", "/scripts/dev-certs.sh", "/certs"]
+    volumes:
+      - ./scripts/dev-certs.sh:/scripts/dev-certs.sh:ro
+      - certs:/certs
+    tmpfs: ["/tmp"]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    network_mode: none # needs no network at all
+
+  kafka:
+    <<: *hardening
+    build: *kafka-build
+    image: juthoor/kafka:local
+    entrypoint: ["bash", "/juthoor/entrypoint.sh"]
+    environment:
+      KAFKA_ADMIN_PASSWORD: ${KAFKA_ADMIN_PASSWORD:?set it in .env.compose}
+      KAFKA_ACTIVITY_PASSWORD: ${KAFKA_ACTIVITY_PASSWORD:?set it in .env.compose}
+      KAFKA_VERIFICATION_PASSWORD: ${KAFKA_VERIFICATION_PASSWORD:?set it in .env.compose}
+    volumes:
+      - ./docker/kafka:/juthoor:ro
+      - kafka-data:/var/lib/kafka/data
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: kafka }
+    tmpfs: ["/tmp"]
+    depends_on:
+      certs-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "bash", "/juthoor/healthcheck.sh"]
+      interval: 15s
+      timeout: 20s
+      retries: 10
+      start_period: 30s
+    networks: [internal]
+
+  # One-shot: topics (+ .dlq with 7-day retention) and the per-service ACLs (plan section 7).
+  kafka-init:
+    build: *kafka-build
+    image: juthoor/kafka:local
+    entrypoint: ["bash", "/juthoor/init.sh"]
+    environment:
+      KAFKA_ADMIN_PASSWORD: ${KAFKA_ADMIN_PASSWORD:?set it in .env.compose}
+    volumes:
+      - ./docker/kafka:/juthoor:ro
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: kafka }
+    tmpfs: ["/tmp"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    depends_on:
+      kafka: { condition: service_healthy }
+    networks: [internal]
+
+  mongo-activity:
+    <<: *hardening
+    build: &mongo-build
+      context: ./docker/mongo
+    image: juthoor/mongo:local
+    user: "999:999"
+    command:
+      - mongod
+      - --bind_ip_all
+      - --auth
+      - --tlsMode=requireTLS
+      - --tlsCertificateKeyFile=/certs/mongo.pem
+      - --tlsCAFile=/certs/ca.pem
+      - --tlsAllowConnectionsWithoutCertificates # server-auth TLS only (plan 5.1)
+      - --tlsDisabledProtocols=TLS1_0,TLS1_1
+    environment:
+      HOME: /tmp
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ACTIVITY_ROOT_PASSWORD:?set it in .env.compose}
+      APP_DB: juthoor_activity
+      APP_DB_USER: activity_service
+      APP_DB_PASSWORD: ${MONGO_ACTIVITY_PASSWORD:?set it in .env.compose}
+    volumes:
+      - mongo-activity-data:/data/db
+      - ./docker/mongo/create-user.js:/docker-entrypoint-initdb.d/create-user.js:ro
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: mongo-activity }
+    tmpfs: ["/tmp", "/data/configdb:uid=999,gid=999,mode=0700"]
+    depends_on:
+      certs-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "mongosh", "--host", "mongo-activity", "--tls", "--tlsCAFile", "/certs/ca.pem", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    networks: [internal]
+
+  mongo-verification:
+    <<: *hardening
+    build: *mongo-build
+    image: juthoor/mongo:local
+    user: "999:999"
+    command:
+      - mongod
+      - --bind_ip_all
+      - --auth
+      - --tlsMode=requireTLS
+      - --tlsCertificateKeyFile=/certs/mongo.pem
+      - --tlsCAFile=/certs/ca.pem
+      - --tlsAllowConnectionsWithoutCertificates # server-auth TLS only (plan 5.1)
+      - --tlsDisabledProtocols=TLS1_0,TLS1_1
+    environment:
+      HOME: /tmp
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_VERIFICATION_ROOT_PASSWORD:?set it in .env.compose}
+      APP_DB: juthoor_verification
+      APP_DB_USER: verification_service
+      APP_DB_PASSWORD: ${MONGO_VERIFICATION_PASSWORD:?set it in .env.compose}
+    volumes:
+      - mongo-verification-data:/data/db
+      - ./docker/mongo/create-user.js:/docker-entrypoint-initdb.d/create-user.js:ro
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: mongo-verification }
+    tmpfs: ["/tmp", "/data/configdb:uid=999,gid=999,mode=0700"]
+    depends_on:
+      certs-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "mongosh", "--host", "mongo-verification", "--tls", "--tlsCAFile", "/certs/ca.pem", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    networks: [internal]
+
+  # Private evidence storage (NFR-008/009). The only identity is the one activity-service uses (plan section 7).
+  minio:
+    <<: *hardening
+    image: chainguard/minio@sha256:8cde9032435b9e5c99e2b19a72307e42ee733c8f7e00c918752a146564acae0e
+    command: ["server", "/data", "--address", ":9000", "--certs-dir", "/certs"]
+    environment:
+      HOME: /tmp
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set it in .env.compose}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set it in .env.compose}
+      MINIO_BROWSER: "off"
+      MINIO_UPDATE: "off"
+    volumes:
+      - minio-data:/data
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: minio }
+    tmpfs: ["/tmp"]
+    depends_on:
+      certs-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks: [internal]
+
+  # One-shot: private bucket `evidence`. Uses the activity-service image (it contains the S3 client).
+  minio-init:
+    build: &activity-build
+      context: .
+      dockerfile: apps/activity-service/Dockerfile
+    image: juthoor/activity-service:local
+    entrypoint: ["/nodejs/bin/node", "/app/docker/init-bucket.mjs"]
+    environment:
+      NODE_EXTRA_CA_CERTS: /certs/ca.pem
+      STORAGE_ENDPOINT: https://minio:9000
+      STORAGE_BUCKET: evidence
+      STORAGE_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?set it in .env.compose}
+      STORAGE_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set it in .env.compose}
+    volumes:
+      - ./docker/minio/init-bucket.mjs:/app/docker/init-bucket.mjs:ro
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: activity-service }
+    tmpfs: ["/tmp"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    depends_on:
+      minio: { condition: service_healthy }
+    networks: [internal]
+
+  # One-shot, root credential: the scoped MinIO user of activity-service (policy docker/minio/policy-evidence-rw.json).
+  minio-users:
+    build:
+      context: ./docker/minio
+    image: juthoor/minio-tools:local
+    entrypoint: ["bash", "/juthoor/init-users.sh"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set it in .env.compose}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set it in .env.compose}
+      STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?set it in .env.compose}
+      STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?set it in .env.compose}
+    volumes:
+      - ./docker/minio/init-users.sh:/juthoor/init-users.sh:ro
+      - ./docker/minio/policy-evidence-rw.json:/policy/evidence-rw.json:ro
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: minio }
+    tmpfs: ["/tmp"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    depends_on:
+      minio: { condition: service_healthy }
+    networks: [internal]
+
+  activity-service:
+    <<: *hardening
+    build: *activity-build
+    image: juthoor/activity-service:local
+    environment:
+      <<: [*node-tls, *node-broker]
+      NODE_ENV: production
+      MONGODB_URI: mongodb://activity_service:${MONGO_ACTIVITY_PASSWORD:?set it in .env.compose}@mongo-activity:27017/juthoor_activity?tls=true&tlsCAFile=/certs/ca.pem&authSource=juthoor_activity
+      GATEWAY_SIGNING_KEY: ${GATEWAY_SIGNING_KEY:?set it in .env.compose}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?set it in .env.compose}
+      LOCATION_ENCRYPTION_KEY: ${LOCATION_ENCRYPTION_KEY:?set it in .env.compose}
+      STORAGE_PROVIDER: s3
+      STORAGE_ENDPOINT: https://minio:9000
+      STORAGE_BUCKET: evidence
+      STORAGE_REGION: us-east-1
+      STORAGE_FORCE_PATH_STYLE: "true"
+      STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?set it in .env.compose}
+      STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?set it in .env.compose}
+      BROKER_SASL_USERNAME: activity-service
+      BROKER_SASL_PASSWORD: ${KAFKA_ACTIVITY_PASSWORD:?set it in .env.compose}
+    volumes:
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: activity-service }
+    tmpfs: ["/tmp"]
+    depends_on:
+      mongo-activity: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      minio-init: { condition: service_completed_successfully }
+      minio-users: { condition: service_completed_successfully }
+    networks: [internal]
+
+  verification-service:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: apps/verification-service/Dockerfile
+    image: juthoor/verification-service:local
+    environment:
+      <<: [*node-tls, *node-broker]
+      NODE_ENV: production
+      MONGODB_URI: mongodb://verification_service:${MONGO_VERIFICATION_PASSWORD:?set it in .env.compose}@mongo-verification:27017/juthoor_verification?tls=true&tlsCAFile=/certs/ca.pem&authSource=juthoor_verification
+      ACTIVITY_SERVICE_URL: https://activity-service:3001
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?set it in .env.compose}
+      AI_PROVIDER: mock # ADR-0012: the AI stays mock in production
+      BROKER_SASL_USERNAME: verification-service
+      BROKER_SASL_PASSWORD: ${KAFKA_VERIFICATION_PASSWORD:?set it in .env.compose}
+    volumes:
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: verification-service }
+    tmpfs: ["/tmp"]
+    depends_on:
+      mongo-verification: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      activity-service: { condition: service_healthy }
+    networks: [internal]
+
+  api-gateway:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: apps/api-gateway/Dockerfile
+    image: juthoor/api-gateway:local
+    ports:
+      - "127.0.0.1:3000:3000" # the ONLY published port, loopback only
+    environment:
+      <<: *node-tls
+      NODE_ENV: production
+      ACTIVITY_SERVICE_URL: https://activity-service:3001
+      VERIFICATION_SERVICE_URL: https://verification-service:3002
+      GATEWAY_SIGNING_KEY: ${GATEWAY_SIGNING_KEY:?set it in .env.compose}
+    volumes:
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: api-gateway }
+    tmpfs: ["/tmp"]
+    depends_on:
+      activity-service: { condition: service_healthy }
+      verification-service: { condition: service_healthy }
+    networks: [internal, edge]
+
+networks:
+  # No route to the outside world: services cannot reach the internet and nothing outside can reach them.
+  internal:
+    internal: true
+  # Exists only so the gateway's published port works (ports need a non-internal network).
+  edge: {}
+
+volumes:
+  certs:
+  kafka-data:
+  mongo-activity-data:
+  mongo-verification-data:
+  minio-data:

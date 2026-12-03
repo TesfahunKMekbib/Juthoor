@@ -1,0 +1,58 @@
+# Integration-test override (plan arch-microservices sections 5 and 6, T10):
+#   node scripts/compose-test-env.mjs > "$RUNNER_TEMP/compose.test.env"      (fresh random secrets per run)
+#   docker compose --env-file "$RUNNER_TEMP/compose.test.env" -f compose.yml -f compose.dev.yml -f compose.test.yml up -d --build --wait
+# Test posture = compose.dev.yml (dev participant, seeded catalogue) + the AI forced to mock + nothing persisted:
+# every data volume is a tmpfs, so `down` leaves no data behind. No secret is committed: the runner generates them.
+services:
+  verification-service:
+    environment:
+      AI_PROVIDER: mock
+      AI_MOCK_MODE: fixed
+
+  mongo-activity:
+    volumes: !override
+      - ./docker/mongo/create-user.js:/docker-entrypoint-initdb.d/create-user.js:ro
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: mongo-activity }
+    # data lives in memory, owned by the container's uid, 0700
+    tmpfs:
+      - /data/db:uid=999,gid=999,mode=0700,size=512m
+
+  mongo-verification:
+    volumes: !override
+      - ./docker/mongo/create-user.js:/docker-entrypoint-initdb.d/create-user.js:ro
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: mongo-verification }
+    # data lives in memory, owned by the container's uid, 0700
+    tmpfs:
+      - /data/db:uid=999,gid=999,mode=0700,size=512m
+
+  kafka:
+    volumes: !override
+      - ./docker/kafka:/juthoor:ro
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: kafka }
+    # data lives in memory, owned by the container's uid, 0700
+    tmpfs:
+      - /var/lib/kafka/data:uid=1000,gid=1000,mode=0700,size=512m
+
+  minio:
+    volumes: !override
+      - type: volume
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: minio }
+    # data lives in memory, owned by the container's uid, 0700
+    tmpfs:
+      - /data:uid=65532,gid=65532,mode=0700,size=512m
+

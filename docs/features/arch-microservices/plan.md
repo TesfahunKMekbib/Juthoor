@@ -151,7 +151,7 @@ in-memory test adapter). Install note: its install script must run — CI/Docker
 never expected.
 
 ## 5. Docker (NFR-038)
-- `backend/apps/<svc>/Dockerfile`: multi-stage `node:24-slim` (glibc for `sharp`), `npm ci` → build → runtime
+- `backend/apps/<svc>/Dockerfile`: multi-stage (build on `node:24-trixie-slim`, run on distroless `nodejs24-debian13`; glibc for `sharp`), `npm ci` → build → runtime
   with `npm ci --omit=dev`, non-root user, `HEALTHCHECK`, removes `dist/**/dev` (ADR-0010) in production target.
 - `backend/compose.yml`: `api-gateway` (only published port 3000), `activity-service`, `verification-service`,
   `kafka`, `mongo-activity`, `mongo-verification`, `minio` (+ bucket init), one-shot `certs-init` (§5.1); internal network; named volumes;
@@ -231,7 +231,7 @@ With `NODE_ENV=development` the values marked *auto* may also be left out (see T
 | `AI_TIMEOUT_MS`, `AI_MAX_CALLS`, `AI_TOTAL_BUDGET_MS`, `AI_MIN_CALL_MS`, `AI_FOLLOWUP_BELOW`, `AI_IMAGE_MAX_PX`, `AI_MAX_IMAGES`, `AI_MAX_OUTPUT_TOKENS`, `AI_ACCEPT_THRESHOLD`, `AI_REJECT_THRESHOLD` | - | - | O | 20000, 5, 24000, 3000, 0.5, 1024, 6, 800, 0.7, 0.3 | |
 | `VERIFY_WORKER`, `VERIFY_POLL_MS`, `VERIFY_LEASE_MS`, `VERIFY_BATCH_SIZE`, `VERIFY_MAX_ATTEMPTS`, `VERIFY_BACKOFF_BASE_MS` | - | - | O | `on`, 2000, 60000, 5, 5, 30000 | lease >= `AI_TOTAL_BUDGET_MS` + 30 s |
 
-### 5.3 Running the three services locally (until T9 adds compose)
+### 5.3 Running the three services on the host (without Docker; for Docker see 5.4)
 Needs MongoDB on `127.0.0.1:27017`, Kafka on `127.0.0.1:9092`, `npm ci`, `npm run build:native` once, and one env file per service
 (`backend/.env` for shared values, `.env.gateway`, `.env.activity`, `.env.verification` for the rest; all gitignored).
 1. Kafka, bound to loopback only (same pinned image as `npm run test:int`; `docker pull` it once):
@@ -252,6 +252,62 @@ Needs MongoDB on `127.0.0.1:27017`, Kafka on `127.0.0.1:9092`, `npm ci`, `npm ru
 3. `npm run seed:dev` once (activity types), then in three terminals `npm run dev:activity`, `npm run dev:verification`,
    `npm run dev:gateway` (or `npm run build` once and the `start:*` scripts). Check `GET http://localhost:3000/api/health`
    (`activity` and `verification` up); the Flutter default `API_BASE_URL` already points at the gateway.
+
+### 5.4 Run with Docker (T9)
+Files: `backend/apps/<svc>/Dockerfile` (3), `backend/.dockerignore`, `backend/compose.yml` (production posture), `backend/compose.dev.yml` (local demo override), `backend/compose.test.yml` (CI/integration override), `backend/docker/**` (Kafka, Mongo, MinIO helper scripts and the container health check), `backend/scripts/dev-certs.sh`, `backend/scripts/compose-test-env.mjs`.
+**Env file (owner creates it; agents may not write `.env*`):** one untracked file `backend/.env.compose` (ignored by `.gitignore` `.env.*`). Always pass it explicitly, because compose would otherwise read `backend/.env`, which is for host runs. Use `openssl rand -hex N` for every value. **Every password and secret must match `^[0-9a-f]{32,}$`** (lowercase hex, 32+ characters): the Kafka, Mongo and MinIO scripts refuse anything else, because these values end up in a connection string, a SCRAM spec or a JAAS line. `MINIO_ROOT_*` is the MinIO root identity (only minio, `minio-init`, `minio-users` get it); `STORAGE_ACCESS_KEY_ID`/`STORAGE_SECRET_ACCESS_KEY` is the scoped identity that only activity-service gets. The services receive only what `compose.yml` lists, never this whole file.
+```
+GATEWAY_SIGNING_KEY=<openssl rand -hex 32>
+INTERNAL_SERVICE_KEY=<openssl rand -hex 32, different from the signing key>
+LOCATION_ENCRYPTION_KEY=<openssl rand -hex 32>
+MONGO_ACTIVITY_ROOT_PASSWORD=<openssl rand -hex 24>
+MONGO_ACTIVITY_PASSWORD=<openssl rand -hex 24>
+MONGO_VERIFICATION_ROOT_PASSWORD=<openssl rand -hex 24>
+MONGO_VERIFICATION_PASSWORD=<openssl rand -hex 24>
+MINIO_ROOT_USER=root<openssl rand -hex 6>
+MINIO_ROOT_PASSWORD=<openssl rand -hex 24>
+STORAGE_ACCESS_KEY_ID=juthoor<openssl rand -hex 6>
+STORAGE_SECRET_ACCESS_KEY=<openssl rand -hex 24>
+KAFKA_ADMIN_PASSWORD=<openssl rand -hex 24>
+KAFKA_ACTIVITY_PASSWORD=<openssl rand -hex 24>
+KAFKA_VERIFICATION_PASSWORD=<openssl rand -hex 24>
+```
+Files the owner creates (placeholders only, never real values): `backend/.env.compose.example` (the block above) and, for host runs, the existing `.env.example`, `.env.gateway.example`, `.env.activity.example`, `.env.verification.example` built from the table in 5.2 (T9 changes none of those).
+**Run (production posture, `NODE_ENV=production`, TLS everywhere):**
+1. `cd backend && docker compose --env-file .env.compose up -d --build --wait` (the first build compiles the Kafka client, about 2 minutes).
+2. `docker compose --env-file .env.compose ps` shows every long-running container `healthy` (`certs-init`, `kafka-init`, `minio-init` are one-shots and end `Exited (0)`).
+3. The gateway answers HTTPS on loopback only. Fetch the dev CA and call it: `docker compose --env-file .env.compose exec -T api-gateway cat /certs/ca.pem > /tmp/juthoor-ca.pem` then `curl --cacert /tmp/juthoor-ca.pem https://127.0.0.1:3000/api/health` returns `{"status":"ok","services":{"activity":"up","verification":"up"}}`.
+4. Stop and delete everything (containers, volumes incl. the certificates and all data, networks): `docker compose --env-file .env.compose down -v`.
+**Using the Flutter app locally (decision: a separate `compose.dev.yml` override):** production has no participant identity until login (FR-001) exists, and the dev participant and the catalogue seed are removed from the production image (ADR-0010), so with `compose.yml` alone every participant route answers 401 and the catalogue is empty. For local demos run `docker compose --env-file .env.compose -f compose.yml -f compose.dev.yml up -d --build --wait`: it builds the gateway and activity-service from the `runtime-dev` image target, sets `NODE_ENV=development` on those two, `JUTHOOR_DEV_PARTICIPANT=true` on the gateway, seeds the activity types, and serves the gateway as plain HTTP on `127.0.0.1:3000` so the default `API_BASE_URL` works (Android emulator `http://10.0.2.2:3000`; physical device `adb reverse tcp:3000 tcp:3000`). Internal links, Kafka SCRAM/ACLs, Mongo and MinIO stay TLS. It must never be deployed. `compose.test.yml` is layered on top of it for CI: `AI_PROVIDER=mock`, all data on tmpfs, and `node scripts/compose-test-env.mjs > "$RUNNER_TEMP/compose.test.env"` generates fresh secrets per run.
+**T9 notes (done):**
+- Only the gateway publishes a port (`127.0.0.1:3000`). Kafka, both MongoDBs, MinIO and the two services have no host ports; the `internal` network has no route to the internet, the gateway is also attached to a second network (`edge`) only so its port can be published.
+- Images are pinned by digest: `node:24-trixie-slim` (build stage) and distroless `nodejs24-debian13` (runtime), `mongo:8` (wrapped by `docker/mongo/Dockerfile`), `apache/kafka` (wrapped by `docker/kafka/Dockerfile`; also used for `certs-init` and `kafka-init` because it ships `openssl`; same upstream digest as the int tests), `chainguard/minio` and `chainguard/minio-client` (same digest as the int tests). Containers run non-root with a read-only root filesystem, `cap_drop: ALL` and `no-new-privileges` (`certs-init` adds only CHOWN and FOWNER).
+- Dockerfiles: `build` stage (toolchain, `npm ci` with `ignore-scripts`, `npm run build:native` for activity and verification), `dist-prod` (`build:prod`, `npm prune --omit=dev`), `dist-dev`, then `runtime` (default, production) or `runtime-dev`. The runtime image is distroless (no shell, npm or apt); it already ships libssl3, zlib, libzstd and libstdc++ for the Kafka binding and sharp. `HEALTHCHECK` runs `docker/healthcheck.mjs` (verifies the service's own certificate).
+- TLS (5.1): `certs-init` runs `scripts/dev-certs.sh` once per volume: an ECDSA CA (its key is thrown away) and one certificate per hostname, each in its own folder mounted by subpath into that container only; keys are `0400` and owned by the uid that reads them. Server-auth TLS (no client certificates; mongod runs `--tlsAllowConnectionsWithoutCertificates`), TLS 1.2 minimum (Mongo disables 1.0/1.1; Kafka lists TLSv1.3,TLSv1.2).
+- Kafka (section 7): one SASL_SSL listener (SCRAM-SHA-512); users `admin`, `activity-service`, `verification-service` are written when the data volume is first formatted (changing a password later needs `down -v`). `StandardAuthorizer` with deny by default, ACLs created by `kafka-init`: each service may Write+Describe its own topics and the `.dlq` of every topic it consumes, Read+Describe its subscribed topics and Read its own consumer group, nothing else. DLQs have 7-day retention and only `admin` can read them. Topics are created by `kafka-init`, so services run with `BROKER_CREATE_TOPICS=false`. The controller and inter-broker listeners are PLAINTEXT but bound to `127.0.0.1` inside the broker container, and `User:ANONYMOUS` is a super user for them; nothing outside that container can reach them.
+- MongoDB: `--auth` with one `readWrite` user per service on its own database (init script `docker/mongo/create-user.js`) plus a root user used only by the image's init.
+- MinIO: private bucket `evidence` created by `minio-init` (root credential). `minio-users` (image `docker/minio/Dockerfile`: pinned `chainguard/minio` plus the `mc` binary of the pinned `chainguard/minio-client`, because the mc image has no shell) creates ONE scoped user for activity-service with policy `docker/minio/policy-evidence-rw.json`: Get/Put/DeleteObject on `evidence/*` and ListBucket on `evidence` (needed: without it a missing photo answers 403 instead of 404 and the adapter would throw). Verified on the running stack: put/get/delete of `evidence/photos/*` allowed; create bucket, put bucket policy, delete bucket and writing to another bucket answer 403. MinIO still lets any user call ListBuckets, which returns only the buckets the user may access (`evidence`). The root credential never reaches activity-service. Console disabled.
+- Outbound access: the `internal` network has no internet route, but the gateway is also attached to `edge` (a normal bridge, needed so the published port works), so the gateway container HAS outbound internet. Accepted: it makes no outbound call (its only upstreams are the two services), holds no database, broker or storage credentials, and runs non-root with a read-only root and no capabilities. Production egress filtering is a hosting concern (ADR-0009).
+- Certificates are renewed by `certs-init` when any of them expires within 7 days (`openssl x509 -checkend 604800`); the job has only CAP_CHOWN and no network. Service folders are group-0 writable (0575) so the job can replace them; no service runs as gid 0.
+- Image scan: `bash scripts/scan-images.sh` (from `backend/`; `SHOW=1` prints the findings tables, `UNFIXED=0` hides findings with no fix, exit code 1 when anything HIGH/CRITICAL is found, so T11 can gate on it, probably with `UNFIXED=0`). Socket-free: `docker save` writes each image to a temp tar and a digest-pinned `aquasec/trivy` container (run as your uid, read-only, no capabilities) reads it through a read-only bind mount; the Docker socket is never mounted and the tars are deleted at the end. It needs about 2x the largest image in free space in `/tmp` and downloads the vulnerability DBs.
+- Scan results and the open items are in section 5.5.
+- Known gaps: (1) production compose cannot seed the activity catalogue (the seed is dev-only and no admin catalogue exists, FR-007/008 out of scope); (2) the `certs` volume holds throwaway keys by design, production certificates come from the hosting platform (ADR-0009); (3) secrets are passed as environment variables, not Compose `secrets:` / `*_FILE` (follow-up); (4) the gateway image still installs all production dependencies (including the Kafka client, with its sources removed) because `package.json` is shared; follow-up: per-service dependency sets. No workspaces now.
+
+
+### 5.5 Image scan results (T9, Trivy, 2026-12-03) and open items
+HIGH/CRITICAL counts from `scripts/scan-images.sh` (OS packages plus bundled binaries and jars):
+| Image | Before | After | Size before to after | What changed |
+|---|---|---|---|---|
+| `juthoor/api-gateway` | 38 / 1 | **2 / 0** | 477 to 346 MB | runtime base `node:24-slim` (Debian 12) to digest-pinned distroless `nodejs24-debian13` |
+| `juthoor/activity-service` | 36 / 1 | **2 / 0** | 865 to 370 MB | same, plus Kafka build leftovers removed |
+| `juthoor/verification-service` | 36 / 1 | **2 / 0** | 865 to 370 MB | same |
+| `juthoor/kafka` (pinned apache/kafka 4.4.0 + `apk upgrade`, patched lz4-java 1.11.4 and snappy-java 1.1.10.9) | 20 / 1 | **0 / 0** | 731 MB | `docker/kafka/Dockerfile` |
+| `juthoor/mongo` (pinned `mongo:8`, already the newest, minus gosu, mongo-tools and `/opt/js-yaml`) | 36 / 1 | **0 / 0** | n/a | `docker/mongo/Dockerfile` |
+| `chainguard/minio`, `juthoor/minio-tools` | 0 / 0 | 0 / 0 | 236 MB | |
+Candidates tried: `node:24-trixie-slim` (Debian 13) has MORE findings (70 / 0) than bookworm; `cgr.dev/chainguard/node` only offers Node 26 on the free tier (no `24` tag), so it was not used; `mongo:8.0` (8.0.38) has 35 / 1, the same bundled tools. The build stage is `node:24-trixie-slim` (pinned), the runtime is distroless, so the runtime has no shell, package manager or npm (the `HEALTHCHECK` is exec form `/nodejs/bin/node docker/healthcheck.mjs`; compose one-shots call `/nodejs/bin/node`).
+**Left over (the only open findings), the three Node images, 2 HIGH each, both in `libssl3t64` 3.5.9-1~deb13u1:**
+- CVE-2026-107494 (OpenSSL: denial of service via unbounded QUIC frame) and CVE-2026-124709 (OpenSSL: denial of service via memory leak in QUIC). Debian marks both `fix_deferred`: no fixed package exists yet, so nothing we build can include one. Both concern OpenSSL's QUIC implementation, which Node's HTTPS/TLS and librdkafka (TCP) do not use here; these images accept no QUIC traffic. Re-run `scripts/scan-images.sh` after the next distroless rebuild; a rebuild picks up the fix as soon as Debian ships it.
+Two caveats: the Kafka and Mongo images are now local derived builds. `npm run test:int` keeps using the upstream Kafka and MinIO digests on purpose (it tests the client against the unmodified broker). The jar replacements download from Maven Central at build time, verified with pinned SHA-256 values that equal the SHA-1 Maven Central publishes. The scan gate for T11 is "no HIGH/CRITICAL except the listed `fix_deferred` entries" (`UNFIXED=0` hides them).
 
 ## 6. Testing
 - **Unit (325):** move with their code; Jest `roots`/`collectCoverageFrom` → `apps/**`, `libs/**`; 80 % branch
@@ -288,6 +344,7 @@ T5/T9 broker notes: the adapter refuses to publish as any producer other than `B
 T9 must add per-service SCRAM users and ACLs: produce on own topics **and on `<consumed topic>.dlq`**, consume only subscribed topics
 with the service's group; in production topics are created by the platform (`BROKER_CREATE_TOPICS` defaults to false there). DLQ topics
 hold raw messages (ids and codes only): set a retention period and restrict read ACLs to operators.
+**T9 status (section 5.4):** per-service SCRAM users and ACLs (produce own topics and `<consumed>.dlq`, consume subscribed topics with own group, DLQ read only for `admin`, 7-day DLQ retention) and a MinIO user scoped to `evidence/*` Get/Put/Delete (+ ListBucket on `evidence`) are implemented in `compose.yml`; image scan results and leftovers are in section 5.5.
 
 ## 8. Future services (contracts only; not built)
 | Service | Consumes | Publishes / note |
@@ -318,7 +375,7 @@ localised text for them is optional later (en + ar, NFR-016).
 | T6 | [backend] | api-gateway app: routing whitelist, streaming proxy (fixed target allowlist; **HTTPS upstream with CA**), identity signing + `GatewayParticipantResolver`, throttler (§3.1 config), request id, health (package check ✔ ×2) — **Status: done (Q-F8 values are engineering defaults)** | T1, T13 | with T3, T7 |
 | T7 | [backend] | S3/MinIO `PhotoStorage` adapter selected by `STORAGE_PROVIDER`; `forcePathStyle`, **https endpoint + CA** (package check ✔). Note: a future sweep should remove orphaned `photos/*` keys left when a rollback delete fails | T1, T13 | with T3, T6 |
 | T8 | [backend] | Per-service `main.ts`/root modules/config (**HTTPS listeners + TLS config validation**); remove transitional `src/main.ts`, `app.module.ts`; e2e harness via gateway (plaintext loopback) — **Status: done (local, uncommitted; notes below, env table §5.2, local run §5.3)** | T4a, T4b, T5, T6 | — |
-| T9 | [backend] | Dockerfiles (confluent install script runs, condition 2), `compose.yml`, `compose.test.yml`, `.dockerignore`; **`scripts/dev-certs.sh`, `certs-init` service, `certs` volume, TLS flags for Kafka/Mongo/MinIO, `.gitignore certs/`** | T7, T8 | — |
+| T9 | [backend] | Dockerfiles (confluent install script runs, condition 2), `compose.yml`, `compose.test.yml`, `.dockerignore`; **`scripts/dev-certs.sh`, `certs-init` service, `certs` volume, TLS flags for Kafka/Mongo/MinIO, `.gitignore certs/`** — **Status: done (local, uncommitted; run recipe §5.4, notes below)** | T7, T8 | — |
 | T10 | [qa] | Docker integration suite + `test:int` script, **incl. TLS negative tests (§6)** and rate-limit tests | T9 | — |
 | T11 | [ci] | e2e step (Q-E8) + docker-integration job (**fresh certs per run, `down -v`**) + `npm audit --audit-level=high --omit=dev` | T10 | — |
 | T12 | [docs] | traceability prefixes, plan/ADR status, architecture.md + CLAUDE.md layout (`chore:` hotspot PR); ADR-0004/0006 status notes already recorded 2026-11-25 | T8 | with T9–T11 |
