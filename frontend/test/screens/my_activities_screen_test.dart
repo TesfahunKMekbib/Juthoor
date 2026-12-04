@@ -78,7 +78,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No activities match'), findsOneWidget);
   });
+  
+  testWidgets('clear filters resets the search and status filter (FR-016)',
+      (tester) async {
+    final f = Fakes();
+    f.api.activities = [
+      viewFor(plantingType(), id: 'a1', status: ActivityStatus.accepted),
+      viewFor(cleanupType(), id: 'a2', status: ActivityStatus.rejected),
+    ];
+    await pumpWithFakes(tester, const MyActivitiesScreen(), f);
+    await useTallSurface(tester);
 
+    await tester.tap(find.text('Rejected \u00b7 1'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'tree');
+    await tester.pumpAndSettle();
+    expect(find.text('No activities match'), findsOneWidget);
+
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('No activities match'), findsNothing);
+    expect(find.text('Tree planting'), findsOneWidget);
+    expect(find.text('Beach clean-up'), findsOneWidget);
+    expect(find.text('Showing 2 activities'), findsOneWidget);
+  });
+ 
+ 
   testWidgets('shows an empty state', (tester) async {
     await pumpWithFakes(tester, const MyActivitiesScreen(), Fakes());
     expect(find.text('You have not submitted any activities yet.'),

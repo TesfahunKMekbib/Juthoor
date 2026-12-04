@@ -212,6 +212,7 @@
   "filterByStatus": "التصفية حسب الحالة",
   "noMatchesTitle": "لا توجد أنشطة مطابقة",
   "noMatchesBody": "جرّب بحثًا مختلفًا أو اختر حالة أخرى.",
+  "clearFilters": "مسح عوامل التصفية",
   "showingCount": "{shown, plural, =1{عرض نشاط واحد} =2{عرض نشاطين} few{عرض {shown} أنشطة} many{عرض {shown} نشاطًا} other{عرض {shown} نشاط}}",
   "@showingCount": {
     "placeholders": {
