@@ -94,6 +94,16 @@ class _MyActivitiesScreenState extends State<MyActivitiesScreen> {
         categoryLabel(l10n, a.activityType.category).toLowerCase().contains(q);
   }
 
+  /// Resets the status filter and the search text, so the full list shows
+  /// again (FR-016).
+  void _clearFilters() {
+    _search.clear();
+    setState(() {
+      _query = '';
+      _filter = _Filter.all;
+    });
+  }
+  
   void _open(ActivityView a) {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -209,6 +219,8 @@ class _MyActivitiesScreenState extends State<MyActivitiesScreen> {
         icon: Icons.search_off,
         title: l10n.noMatchesTitle,
         body: l10n.noMatchesBody,
+        actionLabel: l10n.clearFilters,
+        onAction: _clearFilters,
       );
     }
 

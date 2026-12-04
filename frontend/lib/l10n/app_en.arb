@@ -419,6 +419,7 @@
   "filterByStatus": "Filter by status",
   "noMatchesTitle": "No activities match",
   "noMatchesBody": "Try a different search or choose another status.",
+  "clearFilters": "Clear filters",
   "showingCount": "{shown, plural, =1{Showing 1 activity} other{Showing {shown} activities}}",
   "@showingCount": {
     "placeholders": {
